@@ -20,18 +20,24 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.data.AppShadePreference
 import com.example.data.CachedGifAttachment
-import com.example.data.ExtractedLinkItem
+import com.example.data.PriorityChannel
+import com.example.data.PriorityContact
+import com.example.data.PriorityContactsProvider
+import com.example.data.PriorityShieldPolicy
+import com.example.data.PriorityShieldPrefs
 import com.example.data.PulseNotificationItem
 import com.example.data.PulseRepository
 import com.example.data.SessionMetrics
 import com.example.data.ShadeMode
 import com.example.data.SupportedApp
 import com.example.data.UndoDismissBatch
+import com.example.data.isNativeReplyActionLabel
 import com.example.data.local.CalmVisualPrefs
 import com.example.data.local.CaptureDiagnosticEntity
 import com.example.data.local.HomeSectionId
 import com.example.data.local.HomeSectionPrefs
 import com.example.data.local.PulseDatabase
+import com.example.data.local.TaskItemEntity
 import com.example.launcher.CalendarEventItem
 import com.example.launcher.CalendarScheduleProvider
 import com.example.launcher.CalendarScheduleState
@@ -75,7 +81,8 @@ import java.util.UUID
 
 enum class PulseTab {
     FEED,
-    LINKS_VAULT
+    QUIET,
+    STARRED
 }
 
 data class SnackbarEvent(
@@ -129,6 +136,13 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     val calmVisualPrefs: StateFlow<CalmVisualPrefs> =
         repository.sessionPreferences.calmVisualPrefsFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalmVisualPrefs())
+
+    val priorityShieldPrefs: StateFlow<PriorityShieldPrefs> =
+        repository.sessionPreferences.priorityShieldPrefsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PriorityShieldPrefs())
+
+    private val _isPullingMessages = MutableStateFlow(false)
+    val isPullingMessages: StateFlow<Boolean> = _isPullingMessages.asStateFlow()
 
     fun setHomeSections(sections: HomeSectionPrefs) {
         viewModelScope.launch {
@@ -273,8 +287,8 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
-    private val _vaultSearchQuery = MutableStateFlow("")
-    val vaultSearchQuery: StateFlow<String> = _vaultSearchQuery.asStateFlow()
+    private val _starredSearchQuery = MutableStateFlow("")
+    val starredSearchQuery: StateFlow<String> = _starredSearchQuery.asStateFlow()
 
     private val _selectedAppFilter = MutableStateFlow<SupportedApp?>(null)
     val selectedAppFilter: StateFlow<SupportedApp?> = _selectedAppFilter.asStateFlow()
@@ -284,9 +298,6 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _hasLinksOnly = MutableStateFlow(false)
     val hasLinksOnly: StateFlow<Boolean> = _hasLinksOnly.asStateFlow()
-
-    private val _starredOnly = MutableStateFlow(false)
-    val starredOnly: StateFlow<Boolean> = _starredOnly.asStateFlow()
 
     private val _hasNotificationPermission = MutableStateFlow(
         LocalPulseNotifier.hasNotificationPermission(application)
@@ -369,32 +380,59 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ShadeMode.SILENT)
 
     val shadePreferenceItems: StateFlow<List<AppShadePreference>> = combine(
-        repository.sessionPreferences.perAppShadeModesFlow,
-        repository.sessionPreferences.defaultShadeModeFlow,
-        repository.sessionPreferences.observedAppsFlow,
-        repository.sessionPreferences.optedOutAppsFlow
-    ) { perAppModes, defaultMode, observedApps, optedOutApps ->
+        combine(
+            repository.sessionPreferences.perAppShadeModesFlow,
+            repository.sessionPreferences.defaultShadeModeFlow,
+            repository.sessionPreferences.observedAppsFlow,
+            repository.sessionPreferences.optedOutAppsFlow
+        ) { perAppModes, defaultMode, observedApps, optedOutApps ->
+            ShadePrefsSnapshot(perAppModes, defaultMode, observedApps, optedOutApps)
+        },
+        priorityShieldPrefs,
+        installedApps
+    ) { snapshot, shieldPrefs, deviceApps ->
         val corePackages = SupportedApp.filterableApps.map { it.packageName }.toSet()
         val selfPkg = getApplication<Application>().packageName
+        val priorityPackages = shieldPrefs.priorityAppPackages
         val coreItems = SupportedApp.filterableApps.map { app ->
             AppShadePreference(
                 packageName = app.packageName,
                 appLabel = app.displayName,
-                isOptedIn = app.packageName !in optedOutApps,
-                shadeMode = perAppModes[app.packageName] ?: defaultMode,
-                isCoreApp = true
+                isOptedIn = app.packageName !in snapshot.optedOutApps,
+                shadeMode = snapshot.perAppModes[app.packageName] ?: snapshot.defaultMode,
+                isCoreApp = true,
+                isPriorityApp = app.packageName in priorityPackages
             )
         }
-        val extraItems = observedApps.entries
-            .filter { (pkg, _) -> pkg !in corePackages && pkg != selfPkg && pkg != SupportedApp.OTHER.packageName }
-            .sortedBy { it.value.lowercase() }
+        val extraLabels = LinkedHashMap<String, String>()
+        deviceApps.forEach { app ->
+            if (app.packageName !in corePackages && app.packageName != selfPkg && app.packageName != SupportedApp.OTHER.packageName) {
+                extraLabels[app.packageName] = app.label
+            }
+        }
+        snapshot.observedApps.forEach { (pkg, label) ->
+            if (pkg !in corePackages && pkg != selfPkg && pkg != SupportedApp.OTHER.packageName && !extraLabels.containsKey(pkg)) {
+                extraLabels[pkg] = label
+            }
+        }
+        priorityPackages.forEach { pkg ->
+            if (pkg !in corePackages && pkg != selfPkg && pkg != SupportedApp.OTHER.packageName && !extraLabels.containsKey(pkg)) {
+                extraLabels[pkg] = pkg
+            }
+        }
+        val extraItems = extraLabels.entries
+            .sortedWith(
+                compareByDescending<Map.Entry<String, String>> { it.key in priorityPackages }
+                    .thenBy { it.value.lowercase() }
+            )
             .map { (pkg, label) ->
                 AppShadePreference(
                     packageName = pkg,
                     appLabel = label,
-                    isOptedIn = pkg !in optedOutApps,
-                    shadeMode = perAppModes[pkg] ?: defaultMode,
-                    isCoreApp = false
+                    isOptedIn = pkg !in snapshot.optedOutApps,
+                    shadeMode = snapshot.perAppModes[pkg] ?: snapshot.defaultMode,
+                    isCoreApp = false,
+                    isPriorityApp = pkg in priorityPackages
                 )
             }
         coreItems + extraItems
@@ -407,65 +445,118 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val filteredNotifications: StateFlow<List<PulseNotificationItem>> = combine(
+    val recentPrioritySuggestions: StateFlow<List<Pair<PriorityChannel, String>>> = combine(
         allActiveNotifications,
-        _searchQuery,
-        _selectedAppFilter,
-        _unreadOnly,
-        _hasLinksOnly,
-        _starredOnly
-    ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        val items = values[0] as List<PulseNotificationItem>
-        val query = values[1] as String
-        val appFilter = values[2] as SupportedApp?
-        val unread = values[3] as Boolean
-        val hasLinks = values[4] as Boolean
-        val starred = values[5] as Boolean
-        val q = query.trim().lowercase()
-        items.filter { item ->
-            val matchesApp = appFilter == null || item.packageName == appFilter.packageName
-            val matchesUnread = !unread || !item.isRead
-            val matchesLinks = !hasLinks || item.urls.isNotEmpty()
-            val matchesStarred = !starred || item.isStarred
-            val matchesQuery = q.isEmpty() ||
-                item.title.lowercase().contains(q) ||
-                item.body.lowercase().contains(q) ||
-                item.appLabel.lowercase().contains(q)
-            matchesApp && matchesUnread && matchesLinks && matchesStarred && matchesQuery
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    val activeLinks: StateFlow<List<ExtractedLinkItem>> = combine(
-        repository.activeLinksFlow,
-        _vaultSearchQuery
-    ) { links, query ->
-        val q = query.trim().lowercase()
-        if (q.isEmpty()) {
-            links
-        } else {
-            links.filter { link ->
-                link.url.lowercase().contains(q) ||
-                    link.domain.lowercase().contains(q) ||
-                    link.senderTitle.lowercase().contains(q) ||
-                    link.appLabel.lowercase().contains(q)
+        priorityShieldPrefs
+    ) { items, shieldPrefs ->
+        val seen = LinkedHashSet<Pair<PriorityChannel, String>>()
+        items.forEach { item ->
+            val channel = PriorityShieldPolicy.channelForPackage(item.packageName) ?: return@forEach
+            val sender = item.title.trim()
+            if (sender.isEmpty()) return@forEach
+            val alreadyPriority = PriorityShieldPolicy.isPriorityItem(item, shieldPrefs.contacts) ||
+                shieldPrefs.contacts.any {
+                    it.channel == channel && it.query.equals(sender, ignoreCase = true)
+                }
+            if (!alreadyPriority) {
+                seen.add(channel to sender)
             }
         }
+        seen.take(8)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val visibleFeedNotifications: StateFlow<List<PulseNotificationItem>> = combine(
+        allActiveNotifications,
+        priorityShieldPrefs
+    ) { items, shieldPrefs ->
+        val feedItems = InboxPartitioner.feedItems(items)
+        PriorityShieldPolicy.splitPriorityAndQuiet(feedItems, shieldPrefs).priorityItems
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val quietNotifications: StateFlow<List<PulseNotificationItem>> = combine(
+        allActiveNotifications,
+        priorityShieldPrefs
+    ) { items, shieldPrefs ->
+        val feedItems = InboxPartitioner.feedItems(items)
+        PriorityShieldPolicy.splitPriorityAndQuiet(feedItems, shieldPrefs).quietRevealedItems
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val tasks: StateFlow<List<TaskItemEntity>> = repository.observeTasks()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val filteredNotifications: StateFlow<List<PulseNotificationItem>> = visibleFeedNotifications
+
+    fun addTask(text: String) {
+        viewModelScope.launch {
+            repository.addTask(text)
+        }
+    }
+
+    fun toggleTaskCompleted(task: TaskItemEntity) {
+        viewModelScope.launch {
+            repository.setTaskCompleted(task.id, !task.isCompleted)
+        }
+    }
+
+    fun deleteTask(taskId: Long) {
+        viewModelScope.launch {
+            repository.deleteTask(taskId)
+        }
+    }
+
+    fun reorderTasks(reorderedTasks: List<TaskItemEntity>) {
+        viewModelScope.launch {
+            repository.reorderTasks(reorderedTasks.map { it.id })
+        }
+    }
+
+    fun clearCompletedTasks() {
+        viewModelScope.launch {
+            val cleared = repository.clearCompletedTasks()
+            if (cleared.isNotEmpty()) {
+                val ctx = getApplication<Application>()
+                emitSnackbar(
+                    message = ctx.getString(R.string.tasks_cleared_toast, cleared.size),
+                    actionLabel = "Undo",
+                    onAction = {
+                        viewModelScope.launch {
+                            repository.restoreTasks(cleared)
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    val filteredStarredNotifications: StateFlow<List<PulseNotificationItem>> = combine(
+        allActiveNotifications,
+        _starredSearchQuery
+    ) { items, query ->
+        InboxPartitioner.starredItems(items, query)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val metrics: StateFlow<SessionMetrics> = combine(
         allActiveNotifications,
-        repository.activeLinksFlow
-    ) { notifications, links ->
-        val unread = notifications.filter { !it.isRead }
+        priorityShieldPrefs
+    ) { notifications, shieldPrefs ->
+        val allFeedItems = InboxPartitioner.feedItems(notifications)
+        val split = PriorityShieldPolicy.splitPriorityAndQuiet(allFeedItems, shieldPrefs)
+        val visibleFeed = split.priorityItems
+        val starredItems = InboxPartitioner.starredItems(notifications)
+        val unread = visibleFeed.filter { !it.isRead }
         val unreadByApp = SupportedApp.filterableApps.associateWith { app ->
             unread.count { it.packageName == app.packageName }
         }
+        val priorityVisibleCount = visibleFeed.count {
+            PriorityShieldPolicy.isPriorityItem(it, shieldPrefs)
+        }
         SessionMetrics(
-            totalInWindow = notifications.size,
+            totalInWindow = visibleFeed.size,
             unreadTotal = unread.size,
             unreadByApp = unreadByApp,
-            totalLinks = links.size
+            totalStarred = starredItems.size,
+            heldWaitingCount = split.quietHeldItems.size,
+            priorityCount = priorityVisibleCount
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SessionMetrics())
 
@@ -884,7 +975,6 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         _selectedAppFilter.value = null
         _unreadOnly.value = false
         _hasLinksOnly.value = false
-        _starredOnly.value = false
         _searchQuery.value = ""
         _pendingWidgetThreadId.value = threadId
     }
@@ -900,7 +990,6 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         _selectedTab.value = PulseTab.FEED
         _hasLinksOnly.value = false
-        _starredOnly.value = false
         _unreadOnly.value = unreadOnly
         val coreApp = SupportedApp.filterableApps.firstOrNull { it.packageName == packageName }
         if (coreApp != null) {
@@ -961,8 +1050,8 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         emitSnackbar(confirmationMessage)
     }
 
-    fun updateVaultSearchQuery(query: String) {
-        _vaultSearchQuery.value = query
+    fun updateStarredSearchQuery(query: String) {
+        _starredSearchQuery.value = query
     }
 
     fun selectAppFilter(app: SupportedApp?) {
@@ -978,33 +1067,114 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         _hasLinksOnly.value = !_hasLinksOnly.value
     }
 
-    fun toggleStarredOnly() {
-        _starredOnly.value = !_starredOnly.value
+    fun pullHeldMessages() {
+        if (_isPullingMessages.value) return
+        viewModelScope.launch {
+            _isPullingMessages.value = true
+            val ctx = getApplication<Application>()
+            NephoNotificationListener.triggerManualCatchUp(ctx)
+            val shieldPrefs = repository.sessionPreferences.getPriorityShieldPrefs()
+            val allFeed = InboxPartitioner.feedItems(allActiveNotifications.value)
+            val heldBefore = PriorityShieldPolicy.splitPriorityAndQuiet(allFeed, shieldPrefs).quietHeldItems
+            val latestPostTime = allFeed.maxOfOrNull { it.postTime } ?: 0L
+            val pullWatermark = maxOf(System.currentTimeMillis(), latestPostTime)
+            repository.sessionPreferences.markMessagesPulled(pullWatermark)
+            delay(320L)
+            _isPullingMessages.value = false
+            val toast = if (heldBefore.isNotEmpty()) {
+                ctx.getString(R.string.priority_pull_revealed_toast, heldBefore.size)
+            } else {
+                ctx.getString(R.string.priority_pull_none_toast)
+            }
+            emitSnackbar(toast)
+        }
+    }
+
+    fun setPriorityShieldEnabled(enabled: Boolean) {
+        if (!enabled && _selectedTab.value == PulseTab.QUIET) {
+            _selectedTab.value = PulseTab.FEED
+        }
+        viewModelScope.launch {
+            repository.sessionPreferences.setPriorityShieldEnabled(enabled)
+        }
+    }
+
+    fun addPriorityContact(channel: PriorityChannel, query: String, label: String = "") {
+        val clean = PriorityShieldPolicy.sanitizeMatchText(query)
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            var effectiveQuery = clean
+            var effectiveLabel = label.trim()
+            if (effectiveLabel.isEmpty()) {
+                val companion = PriorityContactsProvider.lookupCompanionContactInfo(ctx, channel, clean)
+                if (companion != null) {
+                    effectiveQuery = companion.address.ifBlank { clean }
+                    effectiveLabel = companion.displayName
+                }
+            }
+            val saved = repository.sessionPreferences.addPriorityContact(channel, effectiveQuery, effectiveLabel)
+            if (saved != null) {
+                val channelName = if (channel == PriorityChannel.GMAIL) {
+                    ctx.getString(R.string.priority_channel_gmail)
+                } else {
+                    ctx.getString(R.string.priority_channel_messages)
+                }
+                emitSnackbar(ctx.getString(R.string.priority_added_toast, saved.displayTitle, channelName))
+            }
+        }
+    }
+
+    fun removePriorityContact(contactId: String) {
+        viewModelScope.launch {
+            val existing = priorityShieldPrefs.value.contacts.firstOrNull { it.id == contactId }
+            repository.sessionPreferences.removePriorityContact(contactId)
+            val ctx = getApplication<Application>()
+            if (existing != null) {
+                emitSnackbar(ctx.getString(R.string.priority_removed_toast, existing.displayTitle))
+            }
+        }
+    }
+
+    fun toggleSenderPriority(item: PulseNotificationItem) {
+        val channel = PriorityShieldPolicy.channelForPackage(item.packageName) ?: return
+        val senderQuery = item.title.trim()
+        if (senderQuery.isEmpty()) return
+        viewModelScope.launch {
+            val prefs = repository.sessionPreferences.getPriorityShieldPrefs()
+            val matched = PriorityShieldPolicy.findMatchingContact(
+                packageName = item.packageName,
+                title = item.title,
+                body = item.body,
+                contacts = prefs.contacts,
+                sourceChannel = item.sourceChannel
+            )
+            if (matched != null) {
+                removePriorityContact(matched.id)
+            } else {
+                addPriorityContact(channel = channel, query = senderQuery)
+            }
+        }
     }
 
     fun toggleNotificationStar(key: String) {
         viewModelScope.launch {
-            repository.toggleNotificationStar(key)
+            val isNowStarred = repository.toggleNotificationStar(key)
+            val ctx = getApplication<Application>()
+            if (isNowStarred) {
+                emitSnackbar(
+                    message = ctx.getString(R.string.starred_moved_toast),
+                    actionLabel = ctx.getString(R.string.starred_view_action),
+                    onAction = { _selectedTab.value = PulseTab.STARRED }
+                )
+            } else {
+                emitSnackbar(ctx.getString(R.string.starred_returned_toast))
+            }
         }
     }
 
     fun toggleNotificationStarFromSwipe(key: String) {
-        viewModelScope.launch {
-            val isNowStarred = repository.toggleNotificationStar(key)
-            emitSnackbar(
-                if (isNowStarred) {
-                    "Starred • Protected from swipe dismiss."
-                } else {
-                    "Star removed."
-                }
-            )
-        }
-    }
-
-    fun toggleLinkStar(linkId: String, currentlyStarred: Boolean) {
-        viewModelScope.launch {
-            repository.toggleLinkStar(linkId, currentlyStarred)
-        }
+        toggleNotificationStar(key)
     }
 
     fun scheduleReminder(key: String, triggerAtMillis: Long, note: String?) {
@@ -1128,6 +1298,23 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setAppPriority(packageName: String, isPriority: Boolean) {
+        viewModelScope.launch {
+            repository.sessionPreferences.setAppPriority(packageName, isPriority)
+            val ctx = getApplication<Application>()
+            val appLabel = shadePreferenceItems.value.firstOrNull { it.packageName == packageName }?.appLabel
+                ?: installedApps.value.firstOrNull { it.packageName == packageName }?.label
+                ?: SupportedApp.fromPackageName(packageName).takeIf { it != SupportedApp.OTHER }?.displayName
+                ?: packageName
+            val message = if (isPriority) {
+                ctx.getString(R.string.priority_app_enabled_toast, appLabel)
+            } else {
+                ctx.getString(R.string.priority_app_disabled_toast, appLabel)
+            }
+            emitSnackbar(message)
+        }
+    }
+
     fun setAppShadeMode(packageName: String, mode: ShadeMode) {
         viewModelScope.launch {
             repository.sessionPreferences.setAppShadeMode(packageName, mode)
@@ -1202,7 +1389,25 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
                 else -> listOf("Mark Read", "Mute")
             }
 
-            val result = repository.ingestNotification(
+            val shieldPrefs = repository.sessionPreferences.getPriorityShieldPrefs()
+            val matchedPriority = PriorityShieldPolicy.findMatchingContact(
+                packageName = app.packageName,
+                title = cleanTitle,
+                body = cleanBody,
+                contacts = shieldPrefs.contacts
+            )
+            val isPriorityApp = PriorityShieldPolicy.isPriorityApp(
+                packageName = app.packageName,
+                priorityAppPackages = shieldPrefs.priorityAppPackages
+            )
+            val isPriority = matchedPriority != null || isPriorityApp
+            val resolvedSource = if (matchedPriority != null) {
+                PriorityShieldPolicy.encodePrioritySourceChannel(matchedPriority.id)
+            } else {
+                sourceChannel
+            }
+
+            repository.ingestNotification(
                 key = key,
                 notificationId = notifId,
                 packageName = app.packageName,
@@ -1212,10 +1417,15 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
                 postTime = now,
                 canReply = true,
                 secondaryActions = secondary,
-                sourceChannel = sourceChannel
+                sourceChannel = resolvedSource
             )
 
-            if (repository.shouldPostShadeAlert(app.packageName)) {
+            val shouldAlert = when {
+                isPriority -> true
+                shieldPrefs.enabled -> false
+                else -> repository.shouldPostShadeAlert(app.packageName)
+            }
+            if (shouldAlert) {
                 LocalPulseNotifier.postInteractiveLocalNotification(
                     context = getApplication(),
                     repository = repository,
@@ -1226,16 +1436,17 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
                     title = cleanTitle,
                     body = cleanBody,
                     canReply = true,
-                    secondaryActions = secondary
+                    secondaryActions = secondary,
+                    isPriority = isPriority
                 )
             }
 
-            val linkMsg = if (result.extractedLinkCount > 0) {
-                " • ${result.extractedLinkCount} link(s) saved to Vault"
+            val ctx = getApplication<Application>()
+            if (shieldPrefs.enabled && !isPriority) {
+                emitSnackbar(ctx.getString(R.string.priority_held_capture_toast))
             } else {
-                ""
+                emitSnackbar("Captured ${app.displayName} item.")
             }
-            emitSnackbar("Captured ${app.displayName} item$linkMsg.")
         }
     }
 
@@ -1267,6 +1478,9 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         cachedGif: CachedGifAttachment? = null
     ) {
         viewModelScope.launch {
+            val targetAppLabel = allActiveNotifications.value
+                .firstOrNull { it.key == key }?.appLabel
+                ?: "the app"
             val result = withContext(Dispatchers.IO) {
                 repository.sendReplyWithResult(
                     key = key,
@@ -1275,11 +1489,20 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
                     gifUri = gifUri
                 )
             }
+            val ctx = getApplication<Application>()
             if (gifUri != null || cachedGif != null) {
-                val ctx = getApplication<Application>()
                 when {
                     !result.success -> emitSnackbar(ctx.getString(R.string.gif_send_failed))
                     result.usedChooserFallback -> emitSnackbar(ctx.getString(R.string.gif_share_chooser_hint))
+                }
+            } else {
+                when {
+                    result.fallbackOpened -> emitSnackbar(
+                        ctx.getString(R.string.reply_fallback_opened_toast, targetAppLabel)
+                    )
+                    !result.success -> emitSnackbar(
+                        ctx.getString(R.string.reply_failed_toast, targetAppLabel)
+                    )
                 }
             }
         }
@@ -1347,7 +1570,17 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
 
     fun executeSecondaryAction(key: String, actionLabel: String) {
         viewModelScope.launch {
-            repository.executeSecondaryAction(key, actionLabel)
+            val targetAppLabel = allActiveNotifications.value
+                .firstOrNull { it.key == key }?.appLabel
+                ?: "the app"
+            val dispatched = withContext(Dispatchers.IO) {
+                repository.executeSecondaryAction(key, actionLabel)
+            }
+            if (isNativeReplyActionLabel(actionLabel) && !dispatched) {
+                emitSnackbar(
+                    getApplication<Application>().getString(R.string.reply_failed_toast, targetAppLabel)
+                )
+            }
         }
     }
 
@@ -1392,3 +1625,10 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         private const val WEATHER_STALE_MS = 20 * 60 * 1000L
     }
 }
+
+private data class ShadePrefsSnapshot(
+    val perAppModes: Map<String, ShadeMode>,
+    val defaultMode: ShadeMode,
+    val observedApps: Map<String, String>,
+    val optedOutApps: Set<String>
+)

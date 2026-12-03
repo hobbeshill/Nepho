@@ -157,7 +157,7 @@ fun NephoTheme(
         LocalCalmVisualPrefs provides calmPrefs,
         LocalNephoPalette provides palette
     ) {
-        com.example.ui.ProvideCalmLightingClock {
+        com.example.ui.ProvideCalmLightingClock(calmPrefs = calmPrefs) {
             MaterialTheme(
                 colorScheme = colorScheme,
                 typography = PulseTypography,

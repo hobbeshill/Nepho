@@ -32,7 +32,8 @@ data class PulseNotificationEntity(
     val sourceChannel: String = "SHARE_SHEET",
     val isStarred: Boolean = false,
     val reminderAt: Long? = null,
-    val reminderNote: String? = null
+    val reminderNote: String? = null,
+    val conversationTurnsJson: String = "[]"
 )
 
 @Entity(
@@ -103,5 +104,22 @@ data class CaptureDiagnosticEntity(
     val titlePreview: String,
     val outcome: String,
     val detail: String
+)
+
+@Entity(
+    tableName = "tasks",
+    indices = [
+        Index(value = ["isCompleted"]),
+        Index(value = ["sortOrder"]),
+        Index(value = ["createdAt"])
+    ]
+)
+data class TaskItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val text: String,
+    val isCompleted: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val completedAt: Long? = null,
+    val sortOrder: Int = 0
 )
 

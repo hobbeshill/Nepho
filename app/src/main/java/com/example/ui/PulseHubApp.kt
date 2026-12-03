@@ -1,12 +1,18 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -42,16 +48,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DynamicFeed
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.NotificationsPaused
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Widgets
@@ -72,6 +81,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -87,6 +97,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -104,6 +118,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.PriorityShieldPolicy
 import com.example.data.local.HomeSectionId
 import com.example.data.local.HomeSectionPrefs
 import com.example.launcher.LauncherAppInfo
@@ -134,14 +149,14 @@ fun NephoApp(
     val isNotificationAccessGranted by viewModel.isNotificationAccessGranted.collectAsStateWithLifecycle()
     val defaultShadeMode by viewModel.defaultShadeMode.collectAsStateWithLifecycle()
     val shadePreferenceItems by viewModel.shadePreferenceItems.collectAsStateWithLifecycle()
-    val vaultSearchQuery by viewModel.vaultSearchQuery.collectAsStateWithLifecycle()
+    val starredSearchQuery by viewModel.starredSearchQuery.collectAsStateWithLifecycle()
     val selectedAppFilter by viewModel.selectedAppFilter.collectAsStateWithLifecycle()
     val unreadOnly by viewModel.unreadOnly.collectAsStateWithLifecycle()
     val hasLinksOnly by viewModel.hasLinksOnly.collectAsStateWithLifecycle()
-    val starredOnly by viewModel.starredOnly.collectAsStateWithLifecycle()
     val notifications by viewModel.filteredNotifications.collectAsStateWithLifecycle()
+    val quietNotifications by viewModel.quietNotifications.collectAsStateWithLifecycle()
+    val starredNotifications by viewModel.filteredStarredNotifications.collectAsStateWithLifecycle()
     val allNotifications by viewModel.allActiveNotifications.collectAsStateWithLifecycle()
-    val links by viewModel.activeLinks.collectAsStateWithLifecycle()
     val metrics by viewModel.metrics.collectAsStateWithLifecycle()
     val listenerHealth by viewModel.listenerHealth.collectAsStateWithLifecycle()
     val captureDiagnostics by viewModel.captureDiagnostics.collectAsStateWithLifecycle()
@@ -166,6 +181,10 @@ fun NephoApp(
     val preferredMusicApp by viewModel.preferredMusicApp.collectAsStateWithLifecycle()
     val homeSections by viewModel.homeSections.collectAsStateWithLifecycle()
     val calmVisualPrefs by viewModel.calmVisualPrefs.collectAsStateWithLifecycle()
+    val priorityShieldPrefs by viewModel.priorityShieldPrefs.collectAsStateWithLifecycle()
+    val isPullingMessages by viewModel.isPullingMessages.collectAsStateWithLifecycle()
+    val recentPrioritySuggestions by viewModel.recentPrioritySuggestions.collectAsStateWithLifecycle()
+    val tasks by viewModel.tasks.collectAsStateWithLifecycle()
 
     val palette = LocalNephoPalette.current
     val pinnedPackageSet = remember(pinnedShortcutPackages) { pinnedShortcutPackages.toSet() }
@@ -180,10 +199,13 @@ fun NephoApp(
     val landscapeLeftListState = rememberLazyListState()
     val landscapeRightListState = rememberLazyListState()
     val collapsedGroups = remember { mutableStateMapOf<String, Boolean>() }
+    val collapsedQuietGroups = remember { mutableStateMapOf<String, Boolean>() }
+    val collapsedStarredGroups = remember { mutableStateMapOf<String, Boolean>() }
 
     var menuExpanded by remember { mutableStateOf(false) }
     var showComposeDialog by rememberSaveable { mutableStateOf(false) }
     var showShadePrefsDialog by rememberSaveable { mutableStateOf(false) }
+    var showPriorityShieldDialog by rememberSaveable { mutableStateOf(false) }
     var showDiagnosticsDialog by rememberSaveable { mutableStateOf(false) }
     var showUpdatesDialog by rememberSaveable { mutableStateOf(false) }
     var showWeatherDialog by rememberSaveable { mutableStateOf(false) }
@@ -191,9 +213,9 @@ fun NephoApp(
     var showHomeSectionsDialog by rememberSaveable { mutableStateOf(false) }
     var showShortcutDrawer by rememberSaveable { mutableStateOf(false) }
     var showAlphabeticalAppDrawer by rememberSaveable { mutableStateOf(false) }
-    var feedFiltersExpanded by rememberSaveable { mutableStateOf(false) }
     var isAppSearchFocused by remember { mutableStateOf(false) }
-    var isVaultSearchFocused by remember { mutableStateOf(false) }
+    var isStarredSearchFocused by remember { mutableStateOf(false) }
+    var isTasksInputFocused by remember { mutableStateOf(false) }
     var reminderTargetItem by remember { mutableStateOf<com.example.data.PulseNotificationItem?>(null) }
     var threadTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
@@ -202,7 +224,8 @@ fun NephoApp(
 
     val dismissKeyboard: () -> Unit = {
         isAppSearchFocused = false
-        isVaultSearchFocused = false
+        isStarredSearchFocused = false
+        isTasksInputFocused = false
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
         onHideKeyboard()
@@ -214,10 +237,17 @@ fun NephoApp(
         showAlphabeticalAppDrawer = true
     }
 
-    LaunchedEffect(pendingWidgetThreadId, allNotifications) {
+    LaunchedEffect(pendingWidgetThreadId, allNotifications, priorityShieldPrefs) {
         val targetId = pendingWidgetThreadId ?: return@LaunchedEffect
         val matching = allNotifications.filter { it.threadId == targetId }
         if (matching.isNotEmpty()) {
+            if (priorityShieldPrefs.enabled) {
+                val isAnyPriority = matching.any { PriorityShieldPolicy.isPriorityItem(it, priorityShieldPrefs) }
+                val isAnyStarred = matching.any { it.isStarred }
+                if (!isAnyPriority && !isAnyStarred) {
+                    viewModel.selectTab(PulseTab.QUIET)
+                }
+            }
             threadTargetId = targetId
             viewModel.markThreadAsRead(matching.filter { !it.isRead }.map { it.key })
             viewModel.clearPendingWidgetThreadId()
@@ -254,6 +284,7 @@ fun NephoApp(
             showMusicServiceDialog = false
             showComposeDialog = false
             showShadePrefsDialog = false
+            showPriorityShieldDialog = false
             showDiagnosticsDialog = false
             showUpdatesDialog = false
             showHomeSectionsDialog = false
@@ -362,7 +393,26 @@ fun NephoApp(
             onSetAppShadeMode = viewModel::setAppShadeMode,
             onOpenSystemNotificationSettings = viewModel::openSystemNotificationSettings,
             onRequestNotificationPermission = onRequestNotificationPermission,
-            onDismiss = { showShadePrefsDialog = false }
+            onDismiss = { showShadePrefsDialog = false },
+            onSetAppPriority = viewModel::setAppPriority
+        )
+    }
+
+    if (showPriorityShieldDialog) {
+        PriorityShieldDialog(
+            prefs = priorityShieldPrefs,
+            recentSuggestions = recentPrioritySuggestions,
+            onSetEnabled = viewModel::setPriorityShieldEnabled,
+            onAddContact = { channel, query -> viewModel.addPriorityContact(channel, query) },
+            onAddContactWithLabel = viewModel::addPriorityContact,
+            onRemoveContact = viewModel::removePriorityContact,
+            onDismiss = { showPriorityShieldDialog = false },
+            availableApps = shadePreferenceItems,
+            onSetAppPriority = viewModel::setAppPriority,
+            onOpenAppRules = {
+                showPriorityShieldDialog = false
+                showShadePrefsDialog = true
+            }
         )
     }
 
@@ -410,9 +460,19 @@ fun NephoApp(
         )
     }
 
-    val threadItems = remember(threadTargetId, allNotifications) {
+    val threadItems = remember(threadTargetId, allNotifications, selectedTab, priorityShieldPrefs) {
         threadTargetId?.let { id ->
-            allNotifications.filter { it.threadId == id }.sortedBy { it.postTime }
+            val raw = allNotifications.filter { it.threadId == id }
+            val scoped = if (!priorityShieldPrefs.enabled) {
+                raw
+            } else {
+                when (selectedTab) {
+                    PulseTab.FEED -> raw.filter { PriorityShieldPolicy.isPriorityItem(it, priorityShieldPrefs) }
+                    PulseTab.QUIET -> raw.filter { !PriorityShieldPolicy.isPriorityItem(it, priorityShieldPrefs) && !it.isStarred }
+                    PulseTab.STARRED -> raw.filter { it.isStarred }
+                }.ifEmpty { raw }
+            }
+            scoped.sortedBy { it.postTime }
         }.orEmpty()
     }
     LaunchedEffect(threadTargetId, threadItems.isEmpty()) {
@@ -423,6 +483,9 @@ fun NephoApp(
     if (threadItems.isNotEmpty()) {
         val latestThreadItem = threadItems.last()
         val gifReplyTarget = threadItems.lastOrNull { it.canReply } ?: latestThreadItem
+        val isThreadPriorityEligible = PriorityShieldPolicy.isPriorityEligiblePackage(latestThreadItem.packageName)
+        val isThreadPriorityContact = isThreadPriorityEligible &&
+            PriorityShieldPolicy.isPriorityItem(latestThreadItem, priorityShieldPrefs.contacts)
         ThreadPopupDialog(
             threadItems = threadItems,
             onDismissRequest = { threadTargetId = null },
@@ -437,7 +500,14 @@ fun NephoApp(
             onGifLoadFailed = viewModel::notifyGifLoadFailed,
             onSendReply = viewModel::sendInlineReply,
             onDismissThread = { keys -> keys.forEach { viewModel.dismissNotification(it) } },
-            onSecondaryAction = viewModel::executeSecondaryAction
+            onSecondaryAction = viewModel::executeSecondaryAction,
+            isPriorityEligible = isThreadPriorityEligible,
+            isPriorityContact = isThreadPriorityContact,
+            onTogglePriority = if (isThreadPriorityEligible) {
+                { viewModel.toggleSenderPriority(latestThreadItem) }
+            } else {
+                null
+            }
         )
     }
 
@@ -445,14 +515,17 @@ fun NephoApp(
     val inboxItemCount = computeInboxItemCount(
         selectedTab = selectedTab,
         notifications = notifications,
-        links = links,
+        quietNotifications = quietNotifications,
+        starredNotifications = starredNotifications,
         selectedAppFilter = selectedAppFilter,
         unreadOnly = unreadOnly,
         hasLinksOnly = hasLinksOnly,
-        starredOnly = starredOnly,
         isNotificationAccessGranted = isNotificationAccessGranted,
         bannerDismissed = bannerDismissed,
-        collapsedGroups = collapsedGroups
+        collapsedGroups = collapsedGroups,
+        collapsedQuietGroups = collapsedQuietGroups,
+        collapsedStarredGroups = collapsedStarredGroups,
+        priorityShieldEnabled = priorityShieldPrefs.enabled
     )
     val drawerItemCount = computeAppDrawerItemCount(groupedApps)
     val orderedPortraitSections = homeSections.normalizedOrder
@@ -480,7 +553,6 @@ fun NephoApp(
         if (selectedAppFilter != null) viewModel.selectAppFilter(null)
         if (unreadOnly) viewModel.toggleUnreadOnly()
         if (hasLinksOnly) viewModel.toggleHasLinksOnly()
-        if (starredOnly) viewModel.toggleStarredOnly()
     }
 
     CompositionLocalProvider(
@@ -491,7 +563,7 @@ fun NephoApp(
                 .fillMaxSize()
                 .dismissKeyboardOnOutsideInteraction(
                     registry = keyboardInputBoundsRegistry,
-                    shouldDismiss = { isImeVisible || isAppSearchFocused || isVaultSearchFocused },
+                    shouldDismiss = { isImeVisible || isAppSearchFocused || isStarredSearchFocused || isTasksInputFocused },
                     onDismissKeyboard = dismissKeyboard
                 )
         ) {
@@ -534,8 +606,9 @@ fun NephoApp(
                     HomeSectionTarget.CLOCK -> HomeSectionId.CLOCK
                     HomeSectionTarget.MUSIC -> HomeSectionId.MUSIC
                     HomeSectionTarget.CALENDAR -> HomeSectionId.CALENDAR
+                    HomeSectionTarget.TASKS -> HomeSectionId.TASKS
                     HomeSectionTarget.FEED,
-                    HomeSectionTarget.VAULT -> HomeSectionId.INBOX
+                    HomeSectionTarget.STARRED -> HomeSectionId.INBOX
                     HomeSectionTarget.APPS -> HomeSectionId.APPS
                 }
                 if (homeSections.isMinimized(targetSectionId)) {
@@ -543,8 +616,8 @@ fun NephoApp(
                 }
                 if (target == HomeSectionTarget.FEED) {
                     viewModel.selectTab(PulseTab.FEED)
-                } else if (target == HomeSectionTarget.VAULT) {
-                    viewModel.selectTab(PulseTab.LINKS_VAULT)
+                } else if (target == HomeSectionTarget.STARRED) {
+                    viewModel.selectTab(PulseTab.STARRED)
                 }
                 coroutineScope.launch {
                     if (isLandscapeSplit) {
@@ -577,70 +650,134 @@ fun NephoApp(
             val isMinimized = homeSections.isMinimized(sectionId)
             when (sectionId) {
                 HomeSectionId.CLOCK -> {
-                    if (isMinimized) {
-                        item(key = "home_clock_minimized") {
-                            MinimizedClockBar(
-                                weatherState = weatherUiState,
-                                onExpand = { viewModel.setHomeSectionMinimized(HomeSectionId.CLOCK, false) }
-                            )
-                        }
-                    } else {
-                        item(key = "home_clock") {
-                            HomeClockCard(
-                                nextAlarmSummary = nextAlarmSummary,
-                                onClick = viewModel::openClockApp,
-                                weatherState = weatherUiState,
-                                onWeatherClick = { showWeatherDialog = true },
-                                onMinimize = { viewModel.toggleHomeSectionMinimized(HomeSectionId.CLOCK) }
-                            )
+                    item(key = "home_clock_slot") {
+                        val animMs = LocalCalmLightingPhase.current.transitionDurationMs
+                        Box(modifier = Modifier.animateItem()) {
+                            AnimatedContent(
+                                targetState = isMinimized,
+                                transitionSpec = {
+                                    fadeIn(tween(animMs)) togetherWith fadeOut(tween((animMs * 0.7f).toInt())) using
+                                        SizeTransform(clip = false) { _, _ -> tween(animMs, easing = FastOutSlowInEasing) }
+                                },
+                                label = "home_clock_morph"
+                            ) { minimized ->
+                                if (minimized) {
+                                    MinimizedClockBar(
+                                        weatherState = weatherUiState,
+                                        onExpand = { viewModel.setHomeSectionMinimized(HomeSectionId.CLOCK, false) }
+                                    )
+                                } else {
+                                    HomeClockCard(
+                                        nextAlarmSummary = nextAlarmSummary,
+                                        onClick = viewModel::openClockApp,
+                                        weatherState = weatherUiState,
+                                        onWeatherClick = { showWeatherDialog = true },
+                                        onMinimize = { viewModel.toggleHomeSectionMinimized(HomeSectionId.CLOCK) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
 
                 HomeSectionId.MUSIC -> {
-                    if (isMinimized) {
-                        item(key = "home_music_minimized") {
-                            MinimizedMusicBar(
-                                mediaState = mediaPlaybackState,
-                                onTogglePlayPause = viewModel::mediaTogglePlayPause,
-                                onExpand = { viewModel.setHomeSectionMinimized(HomeSectionId.MUSIC, false) }
-                            )
-                        }
-                    } else {
-                        item(key = "home_music") {
-                            HomeMusicCard(
-                                mediaState = mediaPlaybackState,
-                                onTogglePlayPause = viewModel::mediaTogglePlayPause,
-                                onSkipPrevious = viewModel::mediaSkipPrevious,
-                                onSkipNext = viewModel::mediaSkipNext,
-                                onOpenMusicApp = viewModel::openMusicApp,
-                                onGrantNotificationAccess = onOpenNotificationAccessSettings,
-                                preferredMusicApp = preferredMusicApp,
-                                onChooseMusicService = { showMusicServiceDialog = true },
-                                onMinimize = { viewModel.toggleHomeSectionMinimized(HomeSectionId.MUSIC) }
-                            )
+                    item(key = "home_music_slot") {
+                        val animMs = LocalCalmLightingPhase.current.transitionDurationMs
+                        Box(modifier = Modifier.animateItem()) {
+                            AnimatedContent(
+                                targetState = isMinimized,
+                                transitionSpec = {
+                                    fadeIn(tween(animMs)) togetherWith fadeOut(tween((animMs * 0.7f).toInt())) using
+                                        SizeTransform(clip = false) { _, _ -> tween(animMs, easing = FastOutSlowInEasing) }
+                                },
+                                label = "home_music_morph"
+                            ) { minimized ->
+                                if (minimized) {
+                                    MinimizedMusicBar(
+                                        mediaState = mediaPlaybackState,
+                                        onTogglePlayPause = viewModel::mediaTogglePlayPause,
+                                        onExpand = { viewModel.setHomeSectionMinimized(HomeSectionId.MUSIC, false) }
+                                    )
+                                } else {
+                                    HomeMusicCard(
+                                        mediaState = mediaPlaybackState,
+                                        onTogglePlayPause = viewModel::mediaTogglePlayPause,
+                                        onSkipPrevious = viewModel::mediaSkipPrevious,
+                                        onSkipNext = viewModel::mediaSkipNext,
+                                        onOpenMusicApp = viewModel::openMusicApp,
+                                        onGrantNotificationAccess = onOpenNotificationAccessSettings,
+                                        preferredMusicApp = preferredMusicApp,
+                                        onChooseMusicService = { showMusicServiceDialog = true },
+                                        onMinimize = { viewModel.toggleHomeSectionMinimized(HomeSectionId.MUSIC) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
 
                 HomeSectionId.CALENDAR -> {
-                    if (isMinimized) {
-                        item(key = "home_calendar_minimized") {
-                            MinimizedCalendarBar(
-                                scheduleState = calendarScheduleState,
-                                onExpand = { viewModel.setHomeSectionMinimized(HomeSectionId.CALENDAR, false) }
-                            )
+                    item(key = "home_calendar_slot") {
+                        val animMs = LocalCalmLightingPhase.current.transitionDurationMs
+                        Box(modifier = Modifier.animateItem()) {
+                            AnimatedContent(
+                                targetState = isMinimized,
+                                transitionSpec = {
+                                    fadeIn(tween(animMs)) togetherWith fadeOut(tween((animMs * 0.7f).toInt())) using
+                                        SizeTransform(clip = false) { _, _ -> tween(animMs, easing = FastOutSlowInEasing) }
+                                },
+                                label = "home_calendar_morph"
+                            ) { minimized ->
+                                if (minimized) {
+                                    MinimizedCalendarBar(
+                                        scheduleState = calendarScheduleState,
+                                        onExpand = { viewModel.setHomeSectionMinimized(HomeSectionId.CALENDAR, false) }
+                                    )
+                                } else {
+                                    HomeCalendarCard(
+                                        scheduleState = calendarScheduleState,
+                                        onRequestCalendarPermission = onRequestCalendarPermission,
+                                        onRefresh = viewModel::refreshCalendarSchedule,
+                                        onOpenEvent = viewModel::openCalendarEvent,
+                                        onOpenCalendarApp = viewModel::openGoogleCalendar,
+                                        onMinimize = { viewModel.toggleHomeSectionMinimized(HomeSectionId.CALENDAR) }
+                                    )
+                                }
+                            }
                         }
-                    } else {
-                        item(key = "home_calendar") {
-                            HomeCalendarCard(
-                                scheduleState = calendarScheduleState,
-                                onRequestCalendarPermission = onRequestCalendarPermission,
-                                onRefresh = viewModel::refreshCalendarSchedule,
-                                onOpenEvent = viewModel::openCalendarEvent,
-                                onOpenCalendarApp = viewModel::openGoogleCalendar,
-                                onMinimize = { viewModel.toggleHomeSectionMinimized(HomeSectionId.CALENDAR) }
-                            )
+                    }
+                }
+
+                HomeSectionId.TASKS -> {
+                    item(key = "home_tasks_slot") {
+                        val animMs = LocalCalmLightingPhase.current.transitionDurationMs
+                        Box(modifier = Modifier.animateItem()) {
+                            AnimatedContent(
+                                targetState = isMinimized,
+                                transitionSpec = {
+                                    fadeIn(tween(animMs)) togetherWith fadeOut(tween((animMs * 0.7f).toInt())) using
+                                        SizeTransform(clip = false) { _, _ -> tween(animMs, easing = FastOutSlowInEasing) }
+                                },
+                                label = "home_tasks_morph"
+                            ) { minimized ->
+                                if (minimized) {
+                                    MinimizedTasksBar(
+                                        tasks = tasks,
+                                        onExpand = { viewModel.setHomeSectionMinimized(HomeSectionId.TASKS, false) }
+                                    )
+                                } else {
+                                    HomeTasksCard(
+                                        tasks = tasks,
+                                        onAddTask = viewModel::addTask,
+                                        onToggleTask = viewModel::toggleTaskCompleted,
+                                        onDeleteTask = viewModel::deleteTask,
+                                        onClearCompleted = viewModel::clearCompletedTasks,
+                                        onReorderTasks = viewModel::reorderTasks,
+                                        onInputFocusChanged = { isTasksInputFocused = it },
+                                        onMinimize = { viewModel.toggleHomeSectionMinimized(HomeSectionId.TASKS) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -648,23 +785,29 @@ fun NephoApp(
                 HomeSectionId.INBOX -> {
                     if (isMinimized) {
                         item(key = "home_inbox_minimized") {
-                            MinimizedInboxBar(
-                                unreadCount = metrics.unreadTotal,
-                                linksCount = metrics.totalLinks,
-                                onExpand = { viewModel.setHomeSectionMinimized(HomeSectionId.INBOX, false) },
-                                totalInboxCount = allNotifications.size
-                            )
+                            Box(modifier = Modifier.animateItem()) {
+                                MinimizedInboxBar(
+                                    unreadCount = metrics.unreadTotal,
+                                    starredCount = metrics.totalStarred,
+                                    onExpand = { viewModel.setHomeSectionMinimized(HomeSectionId.INBOX, false) },
+                                    totalInboxCount = metrics.totalInWindow,
+                                    priorityShieldActive = priorityShieldPrefs.enabled
+                                )
+                            }
                         }
                     } else {
                         item(key = "home_inbox_header") {
-                            InboxModeSwitcher(
-                                selectedTab = selectedTab,
-                                unreadCount = metrics.unreadTotal,
-                                linksCount = metrics.totalLinks,
-                                onSelectTab = viewModel::selectTab,
-                                onMinimize = { viewModel.toggleHomeSectionMinimized(HomeSectionId.INBOX) },
-                                totalInboxCount = allNotifications.size
-                            )
+                            Box(modifier = Modifier.animateItem()) {
+                                InboxModeSwitcher(
+                                    selectedTab = selectedTab,
+                                    unreadCount = metrics.unreadTotal,
+                                    starredCount = metrics.totalStarred,
+                                    onSelectTab = viewModel::selectTab,
+                                    onMinimize = { viewModel.toggleHomeSectionMinimized(HomeSectionId.INBOX) },
+                                    totalInboxCount = metrics.totalInWindow,
+                                    priorityShieldEnabled = priorityShieldPrefs.enabled
+                                )
+                            }
                         }
                         when (selectedTab) {
                             PulseTab.FEED -> {
@@ -673,7 +816,6 @@ fun NephoApp(
                                     selectedAppFilter = selectedAppFilter,
                                     unreadOnly = unreadOnly,
                                     hasLinksOnly = hasLinksOnly,
-                                    starredOnly = starredOnly,
                                     bannerDismissed = bannerDismissed,
                                     hasNotificationPermission = hasNotificationPermission,
                                     isNotificationAccessGranted = isNotificationAccessGranted,
@@ -682,7 +824,6 @@ fun NephoApp(
                                     onSelectAppFilter = viewModel::selectAppFilter,
                                     onToggleUnreadOnly = viewModel::toggleUnreadOnly,
                                     onToggleHasLinksOnly = viewModel::toggleHasLinksOnly,
-                                    onToggleStarredOnly = viewModel::toggleStarredOnly,
                                     onRequestNotificationPermission = onRequestNotificationPermission,
                                     onOpenNotificationAccessSettings = onOpenNotificationAccessSettings,
                                     onOpenShadePreferences = { showShadePrefsDialog = true },
@@ -690,7 +831,7 @@ fun NephoApp(
                                     onOpenThread = { item ->
                                         threadTargetId = item.threadId
                                         viewModel.markThreadAsRead(
-                                            allNotifications
+                                            notifications
                                                 .filter { it.threadId == item.threadId && !it.isRead }
                                                 .map { it.key }
                                         )
@@ -705,22 +846,67 @@ fun NephoApp(
                                     onClearGroup = viewModel::clearAppGroupWithUndo,
                                     onOpenReminderDialog = { item -> reminderTargetItem = item },
                                     onDismissItem = viewModel::dismissNotificationWithUndo,
-                                    onOpenVaultTab = { viewModel.selectTab(PulseTab.LINKS_VAULT) },
-                                    filtersExpanded = feedFiltersExpanded,
-                                    onToggleFiltersExpanded = { feedFiltersExpanded = !feedFiltersExpanded },
-                                    onClearAllFilters = clearAllFeedFilters
+                                    onOpenUrl = viewModel::openExternalUrl,
+                                    filtersExpanded = false,
+                                    onToggleFiltersExpanded = {},
+                                    onClearAllFilters = clearAllFeedFilters,
+                                    priorityShieldPrefs = priorityShieldPrefs,
+                                    heldWaitingCount = 0,
+                                    isPullingMessages = false,
+                                    onPullMessages = {},
+                                    onOpenPriorityDialog = { showPriorityShieldDialog = true }
                                 )
                             }
-                            PulseTab.LINKS_VAULT -> {
-                                linksVaultSectionItems(
-                                    links = links,
-                                    searchQuery = vaultSearchQuery,
+                            PulseTab.QUIET -> {
+                                quietInboxSectionItems(
+                                    quietNotifications = quietNotifications,
                                     timeFormatter = timeFmt,
-                                    context = context,
-                                    onSearchQueryChange = viewModel::updateVaultSearchQuery,
-                                    onToggleLinkStar = viewModel::toggleLinkStar,
+                                    collapsedGroups = collapsedQuietGroups,
+                                    isChecking = isPullingMessages,
+                                    onCheckQuietMessages = viewModel::pullHeldMessages,
+                                    onOpenThread = { item ->
+                                        threadTargetId = item.threadId
+                                        viewModel.markThreadAsRead(
+                                            quietNotifications
+                                                .filter { it.threadId == item.threadId && !it.isRead }
+                                                .map { it.key }
+                                        )
+                                    },
+                                    onOpenApp = viewModel::openSourceApp,
+                                    onToggleStar = viewModel::toggleNotificationStar,
+                                    onSwipeToggleStar = viewModel::toggleNotificationStarFromSwipe,
+                                    onSwipeDismissItem = viewModel::dismissNotificationWithUndo,
+                                    onSwipeStarBlocked = viewModel::notifyStarredSwipeProtected,
+                                    onMarkGroupRead = viewModel::markAppGroupAsRead,
+                                    onClearGroup = viewModel::clearAppGroupWithUndo,
+                                    onOpenReminderDialog = { item -> reminderTargetItem = item },
+                                    onDismissItem = viewModel::dismissNotificationWithUndo,
+                                    onOpenUrl = viewModel::openExternalUrl
+                                )
+                            }
+                            PulseTab.STARRED -> {
+                                starredDrawerSectionItems(
+                                    starredNotifications = starredNotifications,
+                                    searchQuery = starredSearchQuery,
+                                    timeFormatter = timeFmt,
+                                    collapsedGroups = collapsedStarredGroups,
+                                    onSearchQueryChange = viewModel::updateStarredSearchQuery,
+                                    onOpenThread = { item ->
+                                        threadTargetId = item.threadId
+                                        viewModel.markThreadAsRead(
+                                            starredNotifications
+                                                .filter { it.threadId == item.threadId && !it.isRead }
+                                                .map { it.key }
+                                        )
+                                    },
+                                    onOpenApp = viewModel::openSourceApp,
+                                    onUnstar = viewModel::toggleNotificationStar,
+                                    onSwipeUnstar = viewModel::toggleNotificationStarFromSwipe,
+                                    onSwipeStarBlocked = viewModel::notifyStarredSwipeProtected,
+                                    onOpenReminderDialog = { item -> reminderTargetItem = item },
+                                    onOpenUrl = viewModel::openExternalUrl,
                                     onSearchFocusChanged = { focused ->
-                                        isVaultSearchFocused = focused
+                                        isStarredSearchFocused = focused
                                     }
                                 )
                             }
@@ -731,15 +917,17 @@ fun NephoApp(
                 HomeSectionId.APPS -> {
                     if (isMinimized) {
                         item(key = "home_apps_minimized") {
-                            MinimizedAppDrawerBar(
-                                totalInstalledCount = installedApps.size,
-                                onExpand = { viewModel.setHomeSectionMinimized(HomeSectionId.APPS, false) },
-                                onQuickSearch = {
-                                    viewModel.setHomeSectionMinimized(HomeSectionId.APPS, false)
-                                    isAppSearchFocused = true
-                                    scrollAppSearchToTop()
-                                }
-                            )
+                            Box(modifier = Modifier.animateItem()) {
+                                MinimizedAppDrawerBar(
+                                    totalInstalledCount = installedApps.size,
+                                    onExpand = { viewModel.setHomeSectionMinimized(HomeSectionId.APPS, false) },
+                                    onQuickSearch = {
+                                        viewModel.setHomeSectionMinimized(HomeSectionId.APPS, false)
+                                        isAppSearchFocused = true
+                                        scrollAppSearchToTop()
+                                    }
+                                )
+                            }
                         }
                     } else {
                         appDrawerSectionItems(
@@ -768,7 +956,7 @@ fun NephoApp(
                 allInstalledApps = installedApps,
                 isDefaultHome = isDefaultHome,
                 unreadCount = metrics.unreadTotal,
-                linksCount = metrics.totalLinks,
+                starredCount = metrics.totalStarred,
                 onLaunchApp = viewModel::launchInstalledApp,
                 onTogglePin = viewModel::togglePinnedShortcut,
                 onMovePinnedShortcut = viewModel::movePinnedShortcut,
@@ -817,6 +1005,19 @@ fun NephoApp(
                             )
                         },
                         actions = {
+                            IconButton(
+                                onClick = { showPriorityShieldDialog = true },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("priority_shield_top_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (priorityShieldPrefs.enabled) Icons.Filled.Shield else Icons.Outlined.Shield,
+                                    contentDescription = stringResource(R.string.action_priority_shield),
+                                    tint = if (priorityShieldPrefs.enabled) palette.emerald else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
                             IconButton(
                                 onClick = { showHomeSectionsDialog = true },
                                 modifier = Modifier
@@ -934,6 +1135,21 @@ fun NephoApp(
                                         modifier = Modifier.testTag("menu_double_tap_lock")
                                     )
                                     DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.action_priority_shield)) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = if (priorityShieldPrefs.enabled) Icons.Filled.Shield else Icons.Outlined.Shield,
+                                                contentDescription = null,
+                                                tint = if (priorityShieldPrefs.enabled) palette.emerald else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            showPriorityShieldDialog = true
+                                        },
+                                        modifier = Modifier.testTag("menu_priority_shield")
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text(stringResource(R.string.action_shade_preferences)) },
                                         leadingIcon = {
                                             Icon(Icons.Outlined.Tune, contentDescription = null)
@@ -1032,40 +1248,44 @@ fun NephoApp(
                 }
             }
         ) { innerPadding ->
+            val lightingPhase = LocalCalmLightingPhase.current
+            val touchRippleController = rememberCalmTouchRippleController()
+            LaunchedEffect(isPullingMessages) {
+                if (isPullingMessages) {
+                    touchRippleController.triggerPullWave(lightingPhase.elapsedSeconds)
+                }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .ambientCalmBackdrop(palette = palette)
+                    .calmTouchRippleOverlay(
+                        controller = touchRippleController,
+                        palette = palette
+                    )
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
                     .imePadding()
                     .homeScreenGestures(
                         onDoubleTapScreenOff = onDoubleTapScreenOff,
-                        onSwipeLeftGoogleSearch = viewModel::openGoogleSearch,
-                        canScrollForward = if (isLandscapeSplit) {
-                            landscapeLeftListState.canScrollForward ||
-                                landscapeRightListState.canScrollForward
-                        } else {
-                            portraitListState.canScrollForward
-                        },
-                        onSwipeUpWhenCannotScroll = openAlphabeticalAppDrawer,
-                        onSwipeUpFromBottom = openAlphabeticalAppDrawer,
-                        bottomSwipeUpZoneHeight = if (homeSections.showShortcutDock) 64.dp else 96.dp
+                        onSwipeLeftGoogleSearch = viewModel::openGoogleSearch
                     )
                     .testTag("home_gesture_surface")
             ) {
                 val allSectionsMinimized = areAllVisibleSectionsMinimized(homeSections)
+                val isFeedEmpty = metrics.totalInWindow == 0
                 val inboxShowingEmptyQuote = homeSections.showInbox &&
                     !homeSections.isMinimized(HomeSectionId.INBOX) &&
                     selectedTab == PulseTab.FEED &&
-                    allNotifications.isEmpty() &&
+                    isFeedEmpty &&
                     notifications.isEmpty() &&
                     selectedAppFilter == null &&
                     !unreadOnly &&
                     !hasLinksOnly &&
-                    !starredOnly &&
                     isNotificationAccessGranted
                 val showHomeCanvasQuote = allSectionsMinimized ||
-                    (allNotifications.isEmpty() && !inboxShowingEmptyQuote)
+                    (isFeedEmpty && !inboxShowingEmptyQuote && selectedTab != PulseTab.QUIET)
+                val enablePullToCheck = !priorityShieldPrefs.enabled || selectedTab == PulseTab.QUIET
 
                 if (isLandscapeSplit) {
                     Row(
@@ -1093,7 +1313,7 @@ fun NephoApp(
                                 }
                                 if (showHomeCanvasQuote && !homeSections.showInbox) {
                                     item(key = "home_soothing_quote_left") {
-                                        SoothingQuotesCard()
+                                        SoothingQuotesCard(modifier = Modifier.animateItem())
                                     }
                                 }
                                 item(key = "landscape_left_bottom_spacer") {
@@ -1107,33 +1327,48 @@ fun NephoApp(
                         }
 
                         if (homeSections.showInbox) {
-                            LazyColumn(
-                                state = landscapeRightListState,
-                                modifier = Modifier
-                                    .weight(if (visibleLeftSections.isNotEmpty()) 0.55f else 1f)
-                                    .fillMaxHeight()
-                                    .testTag("home_landscape_right_list"),
-                                contentPadding = PaddingValues(vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                emitHomeSection(HomeSectionId.INBOX)
-                                if (showHomeCanvasQuote) {
-                                    item(key = "home_soothing_quote_right") {
-                                        SoothingQuotesCard()
+                            val rightModifier = Modifier
+                                .weight(if (visibleLeftSections.isNotEmpty()) 0.55f else 1f)
+                                .fillMaxHeight()
+                            val rightContent: @Composable () -> Unit = {
+                                LazyColumn(
+                                    state = landscapeRightListState,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .testTag("home_landscape_right_list"),
+                                    contentPadding = PaddingValues(vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    emitHomeSection(HomeSectionId.INBOX)
+                                    if (showHomeCanvasQuote) {
+                                        item(key = "home_soothing_quote_right") {
+                                            SoothingQuotesCard(modifier = Modifier.animateItem())
+                                        }
+                                    }
+                                    item(key = "landscape_right_bottom_spacer") {
+                                        Spacer(Modifier.height(16.dp))
                                     }
                                 }
-                                item(key = "landscape_right_bottom_spacer") {
-                                    Spacer(Modifier.height(16.dp))
+                            }
+                            if (enablePullToCheck) {
+                                PullToRefreshBox(
+                                    isRefreshing = isPullingMessages,
+                                    onRefresh = viewModel::pullHeldMessages,
+                                    modifier = rightModifier
+                                ) {
+                                    rightContent()
+                                }
+                            } else {
+                                Box(modifier = rightModifier) {
+                                    rightContent()
                                 }
                             }
                         }
                     }
                 } else {
-                    // Portrait: Single continuous vertical scroll in user's preferred section order
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.TopCenter
-                    ) {
+                    // Portrait: Single continuous vertical scroll in user's preferred section order.
+                    // Pull-to-check is enabled only on Quiet tab (or when Quiet Shield is off) so Priority stays isolated.
+                    val portraitContent: @Composable () -> Unit = {
                         LazyColumn(
                             state = portraitListState,
                             modifier = Modifier
@@ -1152,7 +1387,7 @@ fun NephoApp(
 
                             if (showHomeCanvasQuote) {
                                 item(key = "home_soothing_quote_portrait") {
-                                    SoothingQuotesCard()
+                                    SoothingQuotesCard(modifier = Modifier.animateItem())
                                 }
                             }
 
@@ -1163,6 +1398,23 @@ fun NephoApp(
                                     )
                                 )
                             }
+                        }
+                    }
+                    if (enablePullToCheck) {
+                        PullToRefreshBox(
+                            isRefreshing = isPullingMessages,
+                            onRefresh = viewModel::pullHeldMessages,
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            portraitContent()
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            portraitContent()
                         }
                     }
                 }
@@ -1353,34 +1605,82 @@ fun RestartNephoMenuItem(
 fun InboxModeSwitcher(
     selectedTab: PulseTab,
     unreadCount: Int,
-    linksCount: Int,
+    starredCount: Int = 0,
     onSelectTab: (PulseTab) -> Unit,
     onMinimize: (() -> Unit)? = null,
-    totalInboxCount: Int = unreadCount
+    totalInboxCount: Int = unreadCount,
+    priorityShieldEnabled: Boolean = false
 ) {
     val palette = LocalNephoPalette.current
+    val sharedPhase = LocalCalmLightingPhase.current
+    val hasPriorityWaiting = isPriorityInboxWaitingAnimationActive(unreadCount)
     val hasInboxItems = totalInboxCount > 0 || unreadCount > 0
-    val lighting = rememberCalmBlueLightingState(active = hasInboxItems)
+    val hasReviewedItems = !hasPriorityWaiting && hasInboxItems
+    val lighting = rememberCalmBlueLightingState(active = hasReviewedItems)
     val switcherShape = RoundedCornerShape(16.dp)
+
+    val emeraldHeading = lerp(palette.emerald, palette.calmBlueBright, 0.24f)
+    val emeraldShadow = Shadow(
+        color = palette.emerald.copy(alpha = 0.42f),
+        offset = Offset.Zero,
+        blurRadius = 15f
+    )
+    val resolvedContainer = when {
+        hasPriorityWaiting -> lerp(palette.surface, palette.emerald, 0.08f)
+        hasReviewedItems -> lighting.containerColor
+        else -> palette.surface
+    }
+    val resolvedHeadingColor = when {
+        hasPriorityWaiting -> emeraldHeading
+        hasReviewedItems -> lighting.headingColor
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val resolvedIconTint = when {
+        hasPriorityWaiting -> emeraldHeading
+        hasReviewedItems -> lighting.headingColor
+        else -> palette.accent
+    }
+    val resolvedTextShadow = when {
+        hasPriorityWaiting -> emeraldShadow
+        hasReviewedItems -> lighting.textShadow
+        else -> null
+    }
 
     Surface(
         shape = switcherShape,
-        color = lighting.containerColor,
+        color = resolvedContainer,
         modifier = Modifier
             .fillMaxWidth()
             .clip(switcherShape)
             .calmingLitBorder(
-                accentColor = if (hasInboxItems) palette.calmBlue else palette.accent,
+                accentColor = when {
+                    hasPriorityWaiting -> palette.emerald
+                    selectedTab == PulseTab.STARRED -> palette.amber
+                    selectedTab == PulseTab.QUIET -> palette.accent
+                    hasReviewedItems -> palette.calmBlue
+                    else -> palette.accent
+                },
                 cornerRadius = 16.dp,
-                strokeWidth = if (hasInboxItems) 1.5.dp else 1.15.dp,
-                intensity = if (hasInboxItems) CalmBorderIntensity.ACTIVE else CalmBorderIntensity.AMBIENT
+                strokeWidth = if (hasInboxItems || selectedTab == PulseTab.STARRED) 1.5.dp else 1.15.dp,
+                intensity = if (hasInboxItems || selectedTab == PulseTab.STARRED) {
+                    CalmBorderIntensity.ACTIVE
+                } else {
+                    CalmBorderIntensity.AMBIENT
+                },
+                extraGlowBoost = if (hasPriorityWaiting) 0.35f + 0.40f * sharedPhase.breath else 0f
             )
             .testTag("home_inbox_switcher")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .calmBlueLightingBackdrop(lighting, palette)
+                .then(
+                    when {
+                        hasPriorityWaiting -> Modifier.priorityEmeraldWaveBackdrop(active = true, palette = palette)
+                        hasReviewedItems -> Modifier.calmBlueLightingBackdrop(lighting, palette)
+                        else -> Modifier
+                    }
+                )
                 .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -1397,9 +1697,9 @@ fun InboxModeSwitcher(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.DynamicFeed,
+                        imageVector = if (priorityShieldEnabled) Icons.Filled.Shield else Icons.Default.DynamicFeed,
                         contentDescription = null,
-                        tint = if (hasInboxItems) lighting.headingColor else palette.accent,
+                        tint = resolvedIconTint,
                         modifier = Modifier.size(if (hasInboxItems) 22.dp else 18.dp)
                     )
                     Text(
@@ -1408,16 +1708,12 @@ fun InboxModeSwitcher(
                             MaterialTheme.typography.titleLarge.copy(
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold,
-                                shadow = lighting.textShadow
+                                shadow = resolvedTextShadow
                             )
                         } else {
                             MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                         },
-                        color = if (hasInboxItems) {
-                            lighting.headingColor
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
+                        color = resolvedHeadingColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("inbox_section_heading")
@@ -1427,7 +1723,7 @@ fun InboxModeSwitcher(
                             modifier = Modifier
                                 .size(8.dp)
                                 .clip(CircleShape)
-                                .background(lighting.headingColor)
+                                .background(resolvedHeadingColor)
                                 .testTag("inbox_heading_glow_indicator")
                         )
                     }
@@ -1447,24 +1743,63 @@ fun InboxModeSwitcher(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                InboxSegmentButton(
-                    selected = selectedTab == PulseTab.FEED,
-                    label = stringResource(R.string.tab_feed),
-                    badgeCount = unreadCount,
-                    icon = if (selectedTab == PulseTab.FEED) Icons.Default.DynamicFeed else Icons.Outlined.DynamicFeed,
-                    testTag = "nav_tab_feed",
-                    onClick = { onSelectTab(PulseTab.FEED) },
-                    modifier = Modifier.weight(1f)
-                )
-                InboxSegmentButton(
-                    selected = selectedTab == PulseTab.LINKS_VAULT,
-                    label = stringResource(R.string.tab_vault),
-                    badgeCount = linksCount,
-                    icon = if (selectedTab == PulseTab.LINKS_VAULT) Icons.Default.Link else Icons.Outlined.Link,
-                    testTag = "nav_tab_vault",
-                    onClick = { onSelectTab(PulseTab.LINKS_VAULT) },
-                    modifier = Modifier.weight(1f)
-                )
+                if (priorityShieldEnabled) {
+                    InboxSegmentButton(
+                        selected = selectedTab == PulseTab.FEED,
+                        label = stringResource(R.string.tab_priority),
+                        badgeCount = unreadCount,
+                        icon = if (selectedTab == PulseTab.FEED) Icons.Filled.Shield else Icons.Outlined.Shield,
+                        testTag = "nav_tab_feed",
+                        onClick = { onSelectTab(PulseTab.FEED) },
+                        selectedAccent = palette.emerald,
+                        compact = true,
+                        priorityWaiting = hasPriorityWaiting,
+                        modifier = Modifier.weight(1f)
+                    )
+                    InboxSegmentButton(
+                        selected = selectedTab == PulseTab.QUIET,
+                        label = stringResource(R.string.tab_quiet),
+                        badgeCount = 0, // Strictly zero badges, counts, or dots on Quiet tab
+                        icon = Icons.Outlined.NotificationsPaused,
+                        testTag = "nav_tab_quiet",
+                        onClick = { onSelectTab(PulseTab.QUIET) },
+                        selectedAccent = palette.accent,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    InboxSegmentButton(
+                        selected = selectedTab == PulseTab.STARRED,
+                        label = stringResource(R.string.tab_starred),
+                        badgeCount = starredCount,
+                        icon = if (selectedTab == PulseTab.STARRED) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        testTag = "nav_tab_starred",
+                        onClick = { onSelectTab(PulseTab.STARRED) },
+                        selectedAccent = palette.amber,
+                        compact = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    InboxSegmentButton(
+                        selected = selectedTab == PulseTab.FEED,
+                        label = stringResource(R.string.tab_feed),
+                        badgeCount = unreadCount,
+                        icon = if (selectedTab == PulseTab.FEED) Icons.Default.DynamicFeed else Icons.Outlined.DynamicFeed,
+                        testTag = "nav_tab_feed",
+                        onClick = { onSelectTab(PulseTab.FEED) },
+                        priorityWaiting = hasPriorityWaiting,
+                        modifier = Modifier.weight(1f)
+                    )
+                    InboxSegmentButton(
+                        selected = selectedTab == PulseTab.STARRED,
+                        label = stringResource(R.string.tab_starred),
+                        badgeCount = starredCount,
+                        icon = if (selectedTab == PulseTab.STARRED) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        testTag = "nav_tab_starred",
+                        onClick = { onSelectTab(PulseTab.STARRED) },
+                        selectedAccent = palette.amber,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }
@@ -1478,23 +1813,51 @@ private fun InboxSegmentButton(
     icon: ImageVector,
     testTag: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selectedAccent: Color = LocalNephoPalette.current.accent,
+    compact: Boolean = false,
+    priorityWaiting: Boolean = false
 ) {
     val palette = LocalNephoPalette.current
     val calmPrefs = LocalCalmVisualPrefs.current
+    val sharedPhase = LocalCalmLightingPhase.current
+    val animMs = sharedPhase.transitionDurationMs
+    val containerColor by animateColorAsState(
+        targetValue = when {
+            priorityWaiting -> lerp(palette.accentContainer, palette.emerald, 0.16f)
+            selected -> palette.accentContainer
+            else -> palette.elevatedSurface.copy(alpha = 0.45f)
+        },
+        animationSpec = tween(durationMillis = animMs),
+        label = "inbox_segment_container_$testTag"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            priorityWaiting -> lerp(palette.emerald, palette.calmBlueBright, 0.22f)
+            selected -> selectedAccent
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = tween(durationMillis = animMs),
+        label = "inbox_segment_content_$testTag"
+    )
 
     val buttonShape = RoundedCornerShape(12.dp)
     Surface(
         shape = buttonShape,
-        color = if (selected) palette.accentContainer else palette.elevatedSurface.copy(alpha = 0.45f),
+        color = containerColor,
         modifier = modifier
             .minimumInteractiveComponentSize()
             .clip(buttonShape)
             .calmingLitBorder(
-                accentColor = if (selected) palette.calmBlue else palette.accent,
+                accentColor = when {
+                    priorityWaiting -> palette.emerald
+                    selected -> selectedAccent
+                    else -> palette.accent
+                },
                 cornerRadius = 12.dp,
-                strokeWidth = 1.dp,
-                intensity = CalmBorderIntensity.SUBTLE
+                strokeWidth = if (priorityWaiting) 1.35.dp else 1.dp,
+                intensity = if (priorityWaiting) CalmBorderIntensity.ACTIVE else CalmBorderIntensity.SUBTLE,
+                extraGlowBoost = if (priorityWaiting) 0.30f + 0.35f * sharedPhase.breath else 0f
             )
             .clickable(onClick = onClick)
             .testTag(testTag)
@@ -1502,46 +1865,47 @@ private fun InboxSegmentButton(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .priorityEmeraldWaveBackdrop(active = priorityWaiting, palette = palette)
+                .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
+                tint = contentColor,
+                modifier = Modifier.size(if (compact) 16.dp else 18.dp)
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(if (compact) 4.dp else 6.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (selected) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             if (badgeCount > 0) {
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(if (compact) 4.dp else 6.dp))
                 if (calmPrefs.hideUnreadCounts) {
                     Box(
                         modifier = Modifier
                             .size(7.dp)
                             .clip(CircleShape)
                             .background(
-                                if (selected) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant
+                                if (selected) selectedAccent else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             .testTag("${testTag}_quiet_dot")
                     )
                 } else {
                     Surface(
                         shape = CircleShape,
-                        color = if (selected) palette.accent else palette.border
+                        color = if (selected) selectedAccent else palette.border
                     ) {
                         Text(
                             text = if (badgeCount > 99) "99+" else badgeCount.toString(),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = if (selected) palette.background else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                         )
                     }
                 }
@@ -1553,21 +1917,22 @@ private fun InboxSegmentButton(
 private fun computeInboxItemCount(
     selectedTab: PulseTab,
     notifications: List<com.example.data.PulseNotificationItem>,
-    links: List<com.example.data.ExtractedLinkItem>,
+    starredNotifications: List<com.example.data.PulseNotificationItem>,
     selectedAppFilter: com.example.data.SupportedApp?,
     unreadOnly: Boolean,
     hasLinksOnly: Boolean,
-    starredOnly: Boolean,
     isNotificationAccessGranted: Boolean,
     bannerDismissed: Boolean,
-    collapsedGroups: Map<String, Boolean>
+    collapsedGroups: Map<String, Boolean>,
+    collapsedStarredGroups: Map<String, Boolean>,
+    priorityShieldEnabled: Boolean = false,
+    quietNotifications: List<com.example.data.PulseNotificationItem> = emptyList(),
+    collapsedQuietGroups: Map<String, Boolean> = emptyMap()
 ): Int {
     return when (selectedTab) {
         PulseTab.FEED -> {
             var count = 0
             if (!isNotificationAccessGranted || !bannerDismissed) count += 1 // onboarding banner
-            count += 1 // search & filters
-            if (selectedAppFilter != null) count += 1 // selected_app_link
             if (notifications.isNotEmpty()) {
                 val groups = notifications.groupBy { it.packageName }
                 groups.forEach { (pkg, items) ->
@@ -1576,13 +1941,40 @@ private fun computeInboxItemCount(
                         count += items.size
                     }
                 }
-            } else if (selectedAppFilter == null && !unreadOnly && !hasLinksOnly && !starredOnly && isNotificationAccessGranted) {
+            } else if (isNotificationAccessGranted) {
                 count += 1 // empty_inbox_soothing_quote
             }
             count
         }
-        PulseTab.LINKS_VAULT -> {
-            1 + if (links.isEmpty()) 1 else links.size
+        PulseTab.QUIET -> {
+            var count = 1 // quiet_inbox_bar
+            if (quietNotifications.isEmpty()) {
+                count += 1 // quiet_inbox_empty
+            } else {
+                val groups = quietNotifications.groupBy { it.packageName }
+                groups.forEach { (pkg, items) ->
+                    count += 1 // quiet_app_group header
+                    if (collapsedQuietGroups[pkg] != true) {
+                        count += items.size
+                    }
+                }
+            }
+            count
+        }
+        PulseTab.STARRED -> {
+            var count = 1 // starred_drawer_header
+            if (starredNotifications.isEmpty()) {
+                count += 1 // empty_starred
+            } else {
+                val groups = starredNotifications.groupBy { it.packageName }
+                groups.forEach { (pkg, items) ->
+                    count += 1 // starred_app_group header
+                    if (collapsedStarredGroups[pkg] != true) {
+                        count += items.size
+                    }
+                }
+            }
+            count
         }
     }
 }

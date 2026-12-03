@@ -55,6 +55,13 @@ interface PulseDao {
     @Query("SELECT * FROM pulse_notifications WHERE `key` = :key LIMIT 1")
     suspend fun getByKey(key: String): PulseNotificationEntity?
 
+    @Query(
+        "SELECT * FROM pulse_notifications " +
+            "WHERE packageName = :packageName AND LOWER(TRIM(title)) = LOWER(TRIM(:title)) " +
+            "ORDER BY postTime DESC LIMIT 5"
+    )
+    suspend fun getRecentByThread(packageName: String, title: String): List<PulseNotificationEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertNotification(entity: PulseNotificationEntity)
 
@@ -193,6 +200,13 @@ interface PulseDao {
     )
     suspend fun updateReplies(key: String, repliesJson: String)
 
+    @Query(
+        "UPDATE pulse_notifications " +
+            "SET repliesJson = :repliesJson, conversationTurnsJson = :conversationTurnsJson, isRead = 1 " +
+            "WHERE `key` = :key"
+    )
+    suspend fun updateRepliesAndTurns(key: String, repliesJson: String, conversationTurnsJson: String)
+
     @Query("DELETE FROM pulse_notifications WHERE isStarred = 0 AND postTime < :cutoffTime")
     suspend fun deleteExpiredUnstarredNotifications(cutoffTime: Long): Int
 
@@ -250,5 +264,42 @@ interface PulseDao {
 
     @Query("DELETE FROM capture_diagnostics")
     suspend fun clearCaptureDiagnostics()
+
+    @Query("SELECT * FROM tasks ORDER BY isCompleted ASC, sortOrder ASC, createdAt DESC, id DESC")
+    fun observeTasks(): Flow<List<TaskItemEntity>>
+
+    @Query("SELECT MIN(sortOrder) FROM tasks WHERE isCompleted = 0")
+    suspend fun getMinOpenTaskSortOrder(): Int?
+
+    @Query("SELECT MAX(sortOrder) FROM tasks WHERE isCompleted = :completed")
+    suspend fun getMaxTaskSortOrder(completed: Boolean): Int?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTask(task: TaskItemEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTasks(tasks: List<TaskItemEntity>)
+
+    @Query("UPDATE tasks SET isCompleted = :completed, completedAt = :completedAt, sortOrder = :sortOrder WHERE id = :id")
+    suspend fun setTaskCompleted(id: Long, completed: Boolean, completedAt: Long?, sortOrder: Int)
+
+    @Query("UPDATE tasks SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun updateTaskSortOrder(id: Long, sortOrder: Int)
+
+    @Transaction
+    suspend fun updateTasksSortOrder(orderedIds: List<Long>) {
+        orderedIds.forEachIndexed { index, id ->
+            updateTaskSortOrder(id = id, sortOrder = index)
+        }
+    }
+
+    @Query("DELETE FROM tasks WHERE id = :id")
+    suspend fun deleteTaskById(id: Long)
+
+    @Query("SELECT * FROM tasks WHERE isCompleted = 1")
+    suspend fun getCompletedTasks(): List<TaskItemEntity>
+
+    @Query("DELETE FROM tasks WHERE isCompleted = 1")
+    suspend fun deleteCompletedTasks(): Int
 }
 

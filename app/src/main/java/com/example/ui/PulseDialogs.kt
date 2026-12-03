@@ -18,10 +18,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -35,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -351,9 +355,24 @@ fun ShadePreferencesDialog(
     onSetAppShadeMode: (String, ShadeMode) -> Unit,
     onOpenSystemNotificationSettings: (String) -> Unit,
     onRequestNotificationPermission: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onSetAppPriority: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     val palette = LocalNephoPalette.current
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var priorityOnly by rememberSaveable { mutableStateOf(false) }
+
+    val priorityCount = remember(appPreferences) { appPreferences.count { it.isPriorityApp } }
+    val displayedApps = remember(appPreferences, searchQuery, priorityOnly) {
+        val q = searchQuery.trim().lowercase(Locale.ROOT)
+        appPreferences.filter { pref ->
+            val matchesPriority = !priorityOnly || pref.isPriorityApp
+            val matchesQuery = q.isEmpty() ||
+                pref.appLabel.lowercase(Locale.ROOT).contains(q) ||
+                pref.packageName.lowercase(Locale.ROOT).contains(q)
+            matchesPriority && matchesQuery
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -366,7 +385,7 @@ fun ShadePreferencesDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "All apps start opted in so Nepho captures notifications and suppresses duplicates. Toggle an app off to opt out, pick Silence for feed-only capture, or Block to stop its notifications entirely. Silencing or blocking also opens that app's system notification settings so you can apply the same rule OS-wide.",
+                    text = stringResource(R.string.shade_prefs_description),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -415,26 +434,118 @@ fun ShadePreferencesDialog(
 
                 HorizontalDivider(color = palette.border)
 
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .heightIn(max = 280.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(items = appPreferences, key = { it.packageName }) { pref ->
-                        ShadeModeRow(
-                            title = pref.appLabel,
-                            subtitle = if (pref.isCoreApp) "Core app" else pref.packageName,
-                            isOptedIn = pref.isOptedIn,
-                            showOptInSwitch = true,
-                            onToggleOptedIn = { optedIn -> onSetAppOptedIn(pref.packageName, optedIn) },
-                            selectedMode = pref.shadeMode,
-                            tagPrefix = pref.packageName,
-                            allowBlock = true,
-                            onSelectMode = { mode -> onSetAppShadeMode(pref.packageName, mode) },
-                            onOpenSystemSettings = { onOpenSystemNotificationSettings(pref.packageName) }
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        placeholder = {
+                            Text(
+                                text = stringResource(R.string.shade_prefs_search_hint),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        trailingIcon = if (searchQuery.isNotEmpty()) {
+                            {
+                                IconButton(
+                                    onClick = { searchQuery = "" },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("shade_prefs_clear_search_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = stringResource(R.string.shade_prefs_clear_search_desc),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = palette.emerald,
+                            unfocusedBorderColor = palette.border
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("shade_prefs_search_input")
+                    )
+
+                    if (priorityCount > 0 || priorityOnly) {
+                        FilterChip(
+                            selected = priorityOnly,
+                            onClick = { priorityOnly = !priorityOnly },
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.shade_prefs_filter_priority_only, priorityCount),
+                                    maxLines = 1
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Shield,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = palette.emerald.copy(alpha = 0.22f),
+                                selectedLabelColor = palette.emerald,
+                                selectedLeadingIconColor = palette.emerald
+                            ),
+                            modifier = Modifier.testTag("shade_prefs_priority_filter_chip")
                         )
+                    }
+                }
+
+                if (displayedApps.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.shade_prefs_no_matching_apps, searchQuery.trim()),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(vertical = 10.dp)
+                            .testTag("shade_prefs_empty_search")
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .heightIn(max = 280.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(items = displayedApps, key = { it.packageName }) { pref ->
+                            ShadeModeRow(
+                                title = pref.appLabel,
+                                subtitle = if (pref.isCoreApp) "Core app" else pref.packageName,
+                                isOptedIn = pref.isOptedIn,
+                                showOptInSwitch = true,
+                                onToggleOptedIn = { optedIn -> onSetAppOptedIn(pref.packageName, optedIn) },
+                                selectedMode = pref.shadeMode,
+                                tagPrefix = pref.packageName,
+                                allowBlock = true,
+                                onSelectMode = { mode -> onSetAppShadeMode(pref.packageName, mode) },
+                                onOpenSystemSettings = { onOpenSystemNotificationSettings(pref.packageName) },
+                                isPriorityApp = pref.isPriorityApp,
+                                onTogglePriority = { isPriority -> onSetAppPriority(pref.packageName, isPriority) }
+                            )
+                        }
                     }
                 }
             }
@@ -461,7 +572,9 @@ private fun ShadeModeRow(
     tagPrefix: String,
     allowBlock: Boolean,
     onSelectMode: (ShadeMode) -> Unit,
-    onOpenSystemSettings: (() -> Unit)?
+    onOpenSystemSettings: (() -> Unit)?,
+    isPriorityApp: Boolean = false,
+    onTogglePriority: ((Boolean) -> Unit)? = null
 ) {
     val palette = LocalNephoPalette.current
 
@@ -475,12 +588,26 @@ private fun ShadeModeRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    if (isPriorityApp) {
+                        Icon(
+                            imageVector = Icons.Filled.Shield,
+                            contentDescription = null,
+                            tint = palette.emerald,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (isPriorityApp) palette.emerald else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
@@ -493,6 +620,7 @@ private fun ShadeModeRow(
                 IconButton(
                     onClick = onOpenSystemSettings,
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .semantics { contentDescription = "Open system notification settings for $title" }
                         .testTag("system_settings_$tagPrefix")
                 ) {
@@ -527,6 +655,26 @@ private fun ShadeModeRow(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (onTogglePriority != null) {
+                    FilterChip(
+                        selected = isPriorityApp,
+                        onClick = { onTogglePriority(!isPriorityApp) },
+                        label = { Text(stringResource(R.string.shade_prefs_priority_chip)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.Shield,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        modifier = Modifier.testTag("shade_priority_$tagPrefix"),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = palette.emerald.copy(alpha = 0.22f),
+                            selectedLabelColor = palette.emerald,
+                            selectedLeadingIconColor = palette.emerald
+                        )
+                    )
+                }
                 FilterChip(
                     selected = selectedMode == ShadeMode.SILENT,
                     onClick = { onSelectMode(ShadeMode.SILENT) },
@@ -560,7 +708,14 @@ private fun ShadeModeRow(
                     )
                 }
             }
-            if (selectedMode == ShadeMode.BLOCKED) {
+            if (isPriorityApp) {
+                Text(
+                    text = stringResource(R.string.shade_prefs_priority_active_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.emerald,
+                    modifier = Modifier.testTag("priority_app_label_$tagPrefix")
+                )
+            } else if (selectedMode == ShadeMode.BLOCKED) {
                 Text(
                     text = "Blocked — notifications are cancelled and never reach the feed or shade",
                     style = MaterialTheme.typography.bodySmall,
@@ -569,10 +724,40 @@ private fun ShadeModeRow(
                 )
             }
         } else {
+            if (onTogglePriority != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = isPriorityApp,
+                        onClick = { onTogglePriority(!isPriorityApp) },
+                        label = { Text(stringResource(R.string.shade_prefs_priority_chip)) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.Shield,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        },
+                        modifier = Modifier.testTag("shade_priority_$tagPrefix"),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = palette.emerald.copy(alpha = 0.22f),
+                            selectedLabelColor = palette.emerald,
+                            selectedLeadingIconColor = palette.emerald
+                        )
+                    )
+                }
+            }
             Text(
-                text = "Opted out — original app alerts pass through untouched",
+                text = if (isPriorityApp) {
+                    stringResource(R.string.shade_prefs_priority_opted_out_desc)
+                } else {
+                    "Opted out — original app alerts pass through untouched"
+                },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (isPriorityApp) palette.emerald else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("opted_out_label_$tagPrefix")
             )
         }
@@ -616,6 +801,7 @@ fun HomeSectionsDialog(
                         HomeSectionId.CLOCK -> stringResource(R.string.home_section_clock)
                         HomeSectionId.MUSIC -> stringResource(R.string.home_section_music)
                         HomeSectionId.CALENDAR -> stringResource(R.string.home_section_calendar)
+                        HomeSectionId.TASKS -> stringResource(R.string.home_section_tasks)
                         HomeSectionId.INBOX -> stringResource(R.string.home_section_inbox)
                         HomeSectionId.APPS -> stringResource(R.string.home_section_app_drawer)
                     }
@@ -623,6 +809,7 @@ fun HomeSectionsDialog(
                         HomeSectionId.CLOCK -> "home_section_toggle_clock"
                         HomeSectionId.MUSIC -> "home_section_toggle_music"
                         HomeSectionId.CALENDAR -> "home_section_toggle_calendar"
+                        HomeSectionId.TASKS -> "home_section_toggle_tasks"
                         HomeSectionId.INBOX -> "home_section_toggle_inbox"
                         HomeSectionId.APPS -> "home_section_toggle_app_drawer"
                     }
@@ -689,6 +876,11 @@ fun HomeSectionsDialog(
                     onCheckedChange = {
                         onSetCalmPrefs(calmPrefs.copy(hideUnreadCounts = it))
                     }
+                )
+
+                CalmAtmosphereSettingsSection(
+                    calmPrefs = calmPrefs,
+                    onSetCalmPrefs = onSetCalmPrefs
                 )
             }
         },

@@ -12,11 +12,17 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import com.example.data.CaptureOutcome
+import com.example.data.ConversationTurn
 import com.example.data.NativeReplyHandle
 import com.example.data.NotificationImageStore
+import com.example.data.PriorityContactsProvider
+import com.example.data.PriorityShieldPolicy
 import com.example.data.PulseRepository
 import com.example.data.ShadeMode
 import com.example.data.SupportedApp
+import com.example.data.isNativeReplyActionLabel
+import com.example.data.mergeConversationTurns
+import com.example.data.pulseThreadId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -34,15 +40,90 @@ internal data class ExtractedNotificationContent(
     val title: String,
     val body: String,
     val hasDirectBodyText: Boolean,
-    val hasMedia: Boolean
+    val hasMedia: Boolean,
+    val senderHints: List<String> = emptyList(),
+    val conversationTurns: List<ConversationTurn> = emptyList(),
+    val isLatestTurnFromUser: Boolean = false
 )
+
+/**
+ * Tracks notifications that Nepho itself canceled from the Android shade so follow-up
+ * removal callbacks (e.g. REASON_LISTENER_CANCEL followed milliseconds later by
+ * REASON_APP_CANCEL or REASON_GROUP_SUMMARY_CANCELED from Google Messages or Gmail)
+ * never wipe the freshly captured message out of Nepho's Room database.
+ */
+internal class SelfCancelSuppressionTracker(
+    private val windowMs: Long = DEFAULT_WINDOW_MS
+) {
+    private data class SelfCancelEntry(
+        val postTime: Long,
+        val canceledAtMs: Long
+    )
+
+    private val entries = ConcurrentHashMap<String, SelfCancelEntry>()
+
+    fun recordSelfCancel(
+        key: String,
+        postTime: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        if (entries.size > MAX_CACHED_KEYS) {
+            entries.entries.removeIf { (_, value) -> nowMs - value.canceledAtMs > windowMs }
+        }
+        entries[key] = SelfCancelEntry(postTime = postTime, canceledAtMs = nowMs)
+    }
+
+    /**
+     * Returns true when a removal callback for [key] corresponds to Nepho's own
+     * cancelNotification() call and must NOT dismiss the captured Room record.
+     * Deliberately preserves the entry across REASON_LISTENER_CANCEL because Android
+     * and source apps (Google Messages, Gmail) frequently emit a secondary APP_CANCEL
+     * or GROUP_SUMMARY_CANCELED callback right after LISTENER_CANCEL.
+     */
+    fun shouldIgnoreRemoval(
+        key: String,
+        removedPostTime: Long,
+        reason: Int,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (reason == NotificationListenerService.REASON_LISTENER_CANCEL) {
+            return true
+        }
+        val entry = entries[key] ?: return false
+        if (nowMs - entry.canceledAtMs > windowMs) {
+            entries.remove(key, entry)
+            return false
+        }
+        if (removedPostTime <= entry.postTime && reason in FOLLOWUP_SELF_CANCEL_REASONS) {
+            return true
+        }
+        return false
+    }
+
+    fun clear() {
+        entries.clear()
+    }
+
+    companion object {
+        const val DEFAULT_WINDOW_MS = 15_000L
+        private const val MAX_CACHED_KEYS = 64
+
+        private val FOLLOWUP_SELF_CANCEL_REASONS = setOf(
+            NotificationListenerService.REASON_APP_CANCEL,
+            NotificationListenerService.REASON_APP_CANCEL_ALL,
+            NotificationListenerService.REASON_GROUP_SUMMARY_CANCELED,
+            NotificationListenerService.REASON_CANCEL,
+            NotificationListenerService.REASON_CANCEL_ALL
+        )
+    }
+}
 
 class NephoNotificationListener : NotificationListenerService() {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val serializedDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val serviceScope = CoroutineScope(SupervisorJob() + serializedDispatcher)
-    private val selfCanceledPostTimes = ConcurrentHashMap<String, Long>()
+    private val selfCancelTracker = SelfCancelSuppressionTracker()
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -150,15 +231,16 @@ class NephoNotificationListener : NotificationListenerService() {
             return
         }
 
-        // Skip non-syncable removals (e.g. REASON_LISTENER_CANCEL, system housekeeping)
+        // Skip non-syncable removals (e.g. REASON_LISTENER_CANCEL, system housekeeping).
+        // Do NOT clear the self-cancel tracker here so follow-up APP_CANCEL or
+        // GROUP_SUMMARY_CANCELED callbacks from Google Messages / Gmail are still suppressed.
         if (reason !in SYNCABLE_REMOVAL_REASONS) {
-            selfCanceledPostTimes.remove(sbn.key, sbn.postTime)
             return
         }
 
-        // Guard against race conditions where Android or the source app fires a syncable
-        // removal callback immediately after Nepho itself suppressed this exact postTime.
-        if (selfCanceledPostTimes.remove(sbn.key, sbn.postTime)) {
+        // Guard against Android / source apps firing a syncable removal callback right after
+        // Nepho itself suppressed the original notification from the shade.
+        if (selfCancelTracker.shouldIgnoreRemoval(sbn.key, sbn.postTime, reason)) {
             val appLabel = resolveAppLabel(sbn.packageName)
             val titlePreview = sbn.notification?.extras
                 ?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
@@ -200,7 +282,7 @@ class NephoNotificationListener : NotificationListenerService() {
             activeInstance = null
         }
         _listenerConnected.value = false
-        selfCanceledPostTimes.clear()
+        selfCancelTracker.clear()
         serviceScope.cancel()
     }
 
@@ -238,7 +320,7 @@ class NephoNotificationListener : NotificationListenerService() {
         ) return
 
         val appLabel = resolveAppLabel(sbn.packageName)
-        val extracted = extractNotificationContent(notification, appLabel)
+        val extracted = extractNotificationContent(notification, appLabel, postTime = sbn.postTime)
 
         val isGroupSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
         if (isGroupSummary) {
@@ -271,6 +353,12 @@ class NephoNotificationListener : NotificationListenerService() {
             if (extracted.hasMedia) "Media attachment" else finalTitle
         }
 
+        val priorityPrefs = repository.sessionPreferences.getPriorityShieldPrefs()
+        val isPriorityApp = PriorityShieldPolicy.isPriorityApp(
+            packageName = sbn.packageName,
+            priorityAppPackages = priorityPrefs.priorityAppPackages
+        )
+
         val filterDecision = CommunicationMessageFilter.evaluateIncoming(
             sbn = sbn,
             extracted = extracted,
@@ -280,12 +368,31 @@ class NephoNotificationListener : NotificationListenerService() {
         )
         if (!filterDecision.isCommunication) {
             if (!filterDecision.isSilentOngoing) {
+                val shouldBlockShade = priorityPrefs.enabled &&
+                    !isPriorityApp &&
+                    repository.isAppOptedIn(sbn.packageName) &&
+                    PriorityShieldPolicy.isInterruptiveNonCommShadeBlockable(
+                        packageName = sbn.packageName,
+                        category = notification.category
+                    )
+                if (shouldBlockShade) {
+                    selfCancelTracker.recordSelfCancel(sbn.key, sbn.postTime)
+                    try {
+                        cancelNotification(sbn.key)
+                    } catch (_: Exception) {
+                        // Listener may have disconnected concurrently
+                    }
+                }
                 repository.recordCaptureDiagnostic(
                     packageName = sbn.packageName,
                     appLabel = appLabel,
                     titlePreview = finalTitle,
                     outcome = CaptureOutcome.SKIPPED_SYSTEM_MESSAGE,
-                    detail = filterDecision.reason ?: "Skipped non-communication system/status notification."
+                    detail = when {
+                        isPriorityApp -> "Priority app — kept original notification in shade."
+                        shouldBlockShade -> "Blocked from shade by Priority Shield (${filterDecision.reason ?: "non-communication alert"})."
+                        else -> filterDecision.reason ?: "Skipped non-communication system/status notification."
+                    }
                 )
             }
             return
@@ -307,23 +414,48 @@ class NephoNotificationListener : NotificationListenerService() {
 
         repository.sessionPreferences.recordObservedApp(sbn.packageName, appLabel)
 
+        // Enrich sender hints by resolving content://com.android.contacts/... URIs
+        // (used by Google Messages Person.uri) into display name, phone numbers, and emails.
+        val resolvedSenderHints = LinkedHashSet<String>(extracted.senderHints)
+        for (hint in extracted.senderHints) {
+            if (hint.startsWith("content://com.android.contacts/")) {
+                resolvedSenderHints.addAll(
+                    PriorityContactsProvider.resolveHintsForContactUri(applicationContext, hint)
+                )
+            }
+        }
+
+        val matchedPriorityContact = PriorityShieldPolicy.findMatchingContact(
+            packageName = sbn.packageName,
+            title = finalTitle,
+            body = finalBody,
+            contacts = priorityPrefs.contacts,
+            extraHints = resolvedSenderHints.toList()
+        )
+        val isPriorityBreakthrough = matchedPriorityContact != null || isPriorityApp
+
         // Leave opted-out apps completely untouched so their original notifications remain in the shade
-        if (!repository.isAppOptedIn(sbn.packageName)) {
+        // (unless a specific Priority contact matched so Nepho ensures breakthrough)
+        if (matchedPriorityContact == null && !repository.isAppOptedIn(sbn.packageName)) {
             repository.recordCaptureDiagnostic(
                 packageName = sbn.packageName,
                 appLabel = appLabel,
                 titlePreview = finalTitle,
                 outcome = CaptureOutcome.SKIPPED_OPTED_OUT,
-                detail = "App is opted out of Nepho interception; left original notification in shade."
+                detail = if (isPriorityApp) {
+                    "Priority app (opted out) — left original notification in shade."
+                } else {
+                    "App is opted out of Nepho interception; left original notification in shade."
+                }
             )
             return
         }
 
         val shadeMode = repository.sessionPreferences.getEffectiveShadeMode(sbn.packageName)
 
-        // Blocked apps: cancel the original notification and capture nothing
-        if (shadeMode == ShadeMode.BLOCKED) {
-            selfCanceledPostTimes[sbn.key] = sbn.postTime
+        // Blocked apps: cancel the original notification and capture nothing — unless Priority matched!
+        if (!isPriorityBreakthrough && shadeMode == ShadeMode.BLOCKED) {
+            selfCancelTracker.recordSelfCancel(sbn.key, sbn.postTime)
             try {
                 cancelNotification(sbn.key)
             } catch (_: Exception) {
@@ -339,42 +471,68 @@ class NephoNotificationListener : NotificationListenerService() {
             return
         }
 
-        // Extract RemoteInput reply handle and secondary action intents BEFORE canceling the original notification
-        val actions = notification.actions ?: emptyArray()
+        // Extract RemoteInput reply handles and secondary actions from BOTH standard
+        // notification.actions AND WearableExtender actions (used by Gmail & messaging apps)
+        // BEFORE canceling the original notification.
+        val allActions = buildList {
+            notification.actions?.let { addAll(it) }
+            runCatching { Notification.WearableExtender(notification).actions }
+                .getOrNull()
+                ?.let { addAll(it) }
+        }
         var replyPendingIntent: PendingIntent? = null
         var replyRemoteInputs: Array<android.app.RemoteInput>? = null
+        var fallbackReplyPendingIntent: PendingIntent? = null
+        var fallbackReplyLabel: String? = null
         val secondaryActionIntents = LinkedHashMap<String, PendingIntent>()
         val secondaryLabels = mutableListOf<String>()
 
-        for (action in actions) {
+        for (action in allActions) {
             val remoteInputs = action.remoteInputs
-            if (!remoteInputs.isNullOrEmpty() && action.actionIntent != null && replyPendingIntent == null) {
-                replyPendingIntent = action.actionIntent
-                replyRemoteInputs = remoteInputs
+            if (!remoteInputs.isNullOrEmpty() && action.actionIntent != null) {
+                val hasFreeForm = remoteInputs.any { it.allowFreeFormInput }
+                val existingHasFreeForm = replyRemoteInputs?.any { it.allowFreeFormInput } == true
+                if (replyPendingIntent == null || (hasFreeForm && !existingHasFreeForm)) {
+                    replyPendingIntent = action.actionIntent
+                    replyRemoteInputs = remoteInputs
+                }
             } else if (remoteInputs.isNullOrEmpty() && action.actionIntent != null) {
                 val label = action.title?.toString()?.trim().orEmpty()
                 if (label.isNotEmpty() && !secondaryActionIntents.containsKey(label)) {
                     secondaryActionIntents[label] = action.actionIntent
                     secondaryLabels.add(label)
+                    if (fallbackReplyPendingIntent == null && isNativeReplyActionLabel(label)) {
+                        fallbackReplyPendingIntent = action.actionIntent
+                        fallbackReplyLabel = label
+                    }
                 }
             }
         }
 
         val canReply = replyPendingIntent != null && !replyRemoteInputs.isNullOrEmpty()
         val localNotificationId = (sbn.key.hashCode() and 0x7FFFFFFF).coerceAtLeast(1000)
+        val threadId = pulseThreadId(sbn.packageName, finalTitle)
 
-        if (canReply || secondaryActionIntents.isNotEmpty()) {
-            repository.registerNativeActionHandle(
-                key = sbn.key,
-                handle = NativeReplyHandle(
-                    replyPendingIntent = replyPendingIntent,
-                    frameworkRemoteInputs = replyRemoteInputs,
-                    secondaryActionIntents = secondaryActionIntents,
-                    isSelfBroadcast = false
-                )
+        if (canReply || secondaryActionIntents.isNotEmpty() || fallbackReplyPendingIntent != null) {
+            val handle = NativeReplyHandle(
+                replyPendingIntent = replyPendingIntent,
+                frameworkRemoteInputs = replyRemoteInputs,
+                secondaryActionIntents = secondaryActionIntents,
+                isSelfBroadcast = false,
+                fallbackReplyPendingIntent = fallbackReplyPendingIntent,
+                fallbackReplyLabel = fallbackReplyLabel
             )
+            repository.registerNativeActionHandle(key = sbn.key, handle = handle)
+            repository.registerThreadActionHandle(threadId = threadId, handle = handle)
         }
         repository.registerContentIntent(sbn.key, notification.contentIntent)
+        repository.registerThreadContentIntent(threadId, notification.contentIntent)
+
+        val resolvedSourceChannel = when {
+            matchedPriorityContact != null -> PriorityShieldPolicy.encodePrioritySourceChannel(matchedPriorityContact.id)
+            isCatchUp -> "LISTENER_CATCHUP"
+            else -> "LISTENER"
+        }
 
         // Persist first; never suppress the original notification if ingestion fails.
         val ingestSucceeded = runCatching {
@@ -388,8 +546,10 @@ class NephoNotificationListener : NotificationListenerService() {
                 postTime = sbn.postTime,
                 canReply = canReply,
                 secondaryActions = secondaryLabels,
-                sourceChannel = if (isCatchUp) "LISTENER_CATCHUP" else "LISTENER",
-                imageUri = NotificationImageStore.capture(applicationContext, sbn.key, notification)
+                sourceChannel = resolvedSourceChannel,
+                imageUri = NotificationImageStore.capture(applicationContext, sbn.key, notification),
+                conversationTurns = extracted.conversationTurns,
+                isSelfUpdate = extracted.isLatestTurnFromUser
             )
         }.onFailure { error ->
             Log.e(TAG, "Failed to persist notification ${sbn.key}", error)
@@ -406,29 +566,42 @@ class NephoNotificationListener : NotificationListenerService() {
             return
         }
 
-        // If configured for Nepho Alert without POST_NOTIFICATIONS permission, keep the
-        // original shade notification so the user isn't left with zero alert.
-        if (shadeMode == ShadeMode.NEPHO_ALERT && !LocalPulseNotifier.hasNotificationPermission(applicationContext)) {
+        // Priority contacts ALWAYS break through to the shade no matter what.
+        // Non-priority messages are completely blocked from the shade while Priority Shield is enabled.
+        // Never buzz the shade for an update whose newest turn is the user's own outgoing reply.
+        val shouldDeliverShadeAlert = when {
+            extracted.isLatestTurnFromUser -> false
+            isPriorityBreakthrough -> true
+            priorityPrefs.enabled -> false
+            else -> shadeMode == ShadeMode.NEPHO_ALERT
+        }
+
+        // If configured to deliver a shade alert (or Priority breakthrough) without POST_NOTIFICATIONS
+        // permission, keep the original shade notification so the user never misses a Priority alert.
+        if (shouldDeliverShadeAlert && !LocalPulseNotifier.hasNotificationPermission(applicationContext)) {
             repository.recordCaptureDiagnostic(
                 packageName = sbn.packageName,
                 appLabel = appLabel,
                 titlePreview = finalTitle,
                 outcome = CaptureOutcome.FALLBACK_KEPT_ORIGINAL,
-                detail = "Captured to Feed; kept original shade alert because Nepho shade permission is off."
+                detail = when {
+                    matchedPriorityContact != null -> "Priority contact matched — kept original shade alert because Nepho alert permission is off."
+                    isPriorityApp -> "Priority app — kept original shade alert because Nepho alert permission is off."
+                    else -> "Captured to Feed; kept original shade alert because Nepho shade permission is off."
+                }
             )
             return
         }
 
-        // Suppress the original app notification so only Nepho surfaces it
-        selfCanceledPostTimes[sbn.key] = sbn.postTime
+        // Suppress the original app notification so only Nepho surfaces it (or holds it quietly)
+        selfCancelTracker.recordSelfCancel(sbn.key, sbn.postTime)
         try {
             cancelNotification(sbn.key)
         } catch (_: Exception) {
             // Listener may have disconnected concurrently
         }
 
-        // Route to Nepho shade only if this app is configured for NEPHO_ALERT
-        if (shadeMode == ShadeMode.NEPHO_ALERT) {
+        if (shouldDeliverShadeAlert) {
             LocalPulseNotifier.postInteractiveLocalNotification(
                 context = applicationContext,
                 repository = repository,
@@ -440,15 +613,21 @@ class NephoNotificationListener : NotificationListenerService() {
                 body = finalBody,
                 canReply = canReply,
                 secondaryActions = secondaryLabels,
-                registerLocalFallbackHandle = false
+                registerLocalFallbackHandle = false,
+                isPriority = isPriorityBreakthrough,
+                fallbackReplyActionLabel = fallbackReplyLabel,
+                fallbackReplyPendingIntent = fallbackReplyPendingIntent
             )
         }
 
         val outcome = if (isCatchUp) CaptureOutcome.CAPTURED_CATCHUP else CaptureOutcome.CAPTURED
-        val routeText = when (shadeMode) {
-            ShadeMode.NEPHO_ALERT -> "Feed + Nepho Alert"
-            ShadeMode.SILENT -> "Feed only (Silent)"
-            ShadeMode.BLOCKED -> "Blocked"
+        val routeText = when {
+            matchedPriorityContact != null -> "Priority Contact Breakthrough (Immediate Alert + Feed)"
+            isPriorityApp -> "Priority App Breakthrough (Immediate Alert + Feed)"
+            priorityPrefs.enabled -> "Held by Priority Shield (Blocked from shade until pull)"
+            shadeMode == ShadeMode.NEPHO_ALERT -> "Feed + Nepho Alert"
+            shadeMode == ShadeMode.SILENT -> "Feed only (Silent)"
+            else -> "Blocked"
         }
         val detail = if (isCatchUp) {
             "Recovered during reconnect catch-up • $routeText"
@@ -592,10 +771,23 @@ class NephoNotificationListener : NotificationListenerService() {
             }
         }
 
+        /** Sweeps active shade notifications into Nepho when the user manually initiates a pull. */
+        fun triggerManualCatchUp(context: Context) {
+            val listener = activeInstance?.get() ?: return
+            val snapshot = runCatching { listener.activeNotifications?.toList().orEmpty() }
+                .getOrDefault(emptyList())
+            if (snapshot.isEmpty()) return
+            val repository = PulseRepository.getInstance(context.applicationContext)
+            listener.serviceScope.launch {
+                listener.catchUpActiveNotifications(repository, snapshot)
+            }
+        }
+
         @Suppress("DEPRECATION")
         internal fun extractNotificationContent(
             notification: Notification,
-            appLabel: String
+            appLabel: String,
+            postTime: Long = notification.`when`.takeIf { it > 0L } ?: System.currentTimeMillis()
         ): ExtractedNotificationContent {
             val extras = notification.extras ?: Bundle.EMPTY
             val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
@@ -606,36 +798,129 @@ class NephoNotificationListener : NotificationListenerService() {
                 ?.toString()?.trim().orEmpty()
             val resolvedTitle = conversationTitle.ifEmpty { normalTitle }.ifEmpty { bigTitle }
 
+            // Identify the local device user so replies made inside messaging apps are pulled accurately
+            val selfPerson: Person? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                runCatching { extras.getParcelable<Person>(Notification.EXTRA_MESSAGING_PERSON) }.getOrNull()
+            } else {
+                null
+            }
+            val selfDisplayName = extras.getCharSequence(Notification.EXTRA_SELF_DISPLAY_NAME)
+                ?.toString()?.trim().orEmpty()
+                .ifEmpty {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        selfPerson?.name?.toString()?.trim().orEmpty()
+                    } else {
+                        ""
+                    }
+                }
+            val selfKey = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) selfPerson?.key?.trim() else null
+            val selfUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) selfPerson?.uri?.trim() else null
+
             // 1. MessagingStyle (Google Messages, WhatsApp, Discord, Slack, GroupMe, etc.)
-            val messagingLines = mutableListOf<String>()
+            // Read BOTH EXTRA_HISTORIC_MESSAGES (where messaging apps often place the user's prior replies)
+            // and EXTRA_MESSAGES, plus EXTRA_REMOTE_INPUT_HISTORY.
+            val historicMessages = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                extras.getParcelableArray(Notification.EXTRA_HISTORIC_MESSAGES)
+            } else {
+                null
+            }
+            val rawMessages = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+            val activePreviewLines = mutableListOf<String>()
+            val historicPreviewLines = mutableListOf<String>()
+            val extractedTurns = mutableListOf<ConversationTurn>()
             var latestMessagingSender = ""
             var messagingHasMedia = false
-            val rawMessages = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
-            if (!rawMessages.isNullOrEmpty()) {
-                for (entry in rawMessages) {
-                    val bundle = entry as? Bundle ?: continue
-                    val msgText = bundle.getCharSequence("text")?.toString()?.trim().orEmpty()
-                    val senderName = extractSenderName(bundle)
-                    if (bundle.getParcelable<android.net.Uri>("uri") != null) {
-                        messagingHasMedia = true
+            var fallbackSeqOffset = 0L
+
+            fun collectMessagingBundle(entry: android.os.Parcelable?, isHistoric: Boolean) {
+                val bundle = entry as? Bundle ?: return
+                val msgText = bundle.getCharSequence("text")?.toString()?.trim().orEmpty()
+                val senderPerson = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    bundle.getParcelable<Person>("sender_person")
+                } else {
+                    null
+                }
+                val senderName = extractSenderName(bundle)
+                val senderKey = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) senderPerson?.key?.trim() else null
+                val senderUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) senderPerson?.uri?.trim() else null
+                val isFromUser = isMessagingSenderSelf(
+                    hasSenderPerson = senderPerson != null,
+                    senderName = senderName,
+                    senderKey = senderKey,
+                    senderUri = senderUri,
+                    selfDisplayName = selfDisplayName,
+                    selfKey = selfKey,
+                    selfUri = selfUri,
+                    conversationTitle = resolvedTitle
+                )
+                if (bundle.getParcelable<android.net.Uri>("uri") != null) {
+                    messagingHasMedia = true
+                }
+                if (msgText.isNotEmpty()) {
+                    val rawTime = bundle.getLong("time", 0L)
+                    val resolvedTime = if (rawTime > 0L) {
+                        rawTime
+                    } else {
+                        (postTime - 1000L + fallbackSeqOffset++).coerceAtLeast(1L)
                     }
-                    if (msgText.isNotEmpty()) {
-                        if (senderName.isNotEmpty()) {
-                            latestMessagingSender = senderName
-                        }
-                        val formatted = if (
-                            senderName.isNotEmpty() &&
-                            !senderName.equals(resolvedTitle, ignoreCase = true)
-                        ) {
+                    if (!isFromUser && senderName.isNotEmpty()) {
+                        latestMessagingSender = senderName
+                    }
+                    extractedTurns.add(
+                        ConversationTurn(
+                            text = msgText,
+                            timestamp = resolvedTime,
+                            senderName = if (isFromUser) "" else senderName,
+                            isFromUser = isFromUser
+                        )
+                    )
+                    val formatted = when {
+                        isFromUser -> "You: $msgText"
+                        senderName.isNotEmpty() && !senderName.equals(resolvedTitle, ignoreCase = true) ->
                             "$senderName: $msgText"
-                        } else {
-                            msgText
-                        }
-                        messagingLines.add(formatted)
+                        else -> msgText
+                    }
+                    if (isHistoric) {
+                        historicPreviewLines.add(formatted)
+                    } else {
+                        activePreviewLines.add(formatted)
                     }
                 }
             }
-            val messagingBody = messagingLines.takeLast(3).joinToString("\n").trim()
+
+            historicMessages?.forEach { collectMessagingBundle(it, isHistoric = true) }
+            rawMessages?.forEach { collectMessagingBundle(it, isHistoric = false) }
+
+            // Also capture replies stored in EXTRA_REMOTE_INPUT_HISTORY (newest at index 0)
+            val remoteInputHistory = extras.getCharSequenceArray(Notification.EXTRA_REMOTE_INPUT_HISTORY)
+                ?.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }
+                ?.reversed()
+                .orEmpty()
+            if (remoteInputHistory.isNotEmpty()) {
+                val existingUserNorms = extractedTurns
+                    .filter { it.isFromUser }
+                    .map { it.text.trim().lowercase(Locale.ROOT) }
+                    .toMutableSet()
+                val baseHistoryTime = (extractedTurns.maxOfOrNull { it.timestamp } ?: postTime)
+                remoteInputHistory.forEachIndexed { idx, replyText ->
+                    val norm = replyText.lowercase(Locale.ROOT)
+                    if (existingUserNorms.add(norm)) {
+                        extractedTurns.add(
+                            ConversationTurn(
+                                text = replyText,
+                                timestamp = baseHistoryTime + idx + 1L,
+                                senderName = "",
+                                isFromUser = true
+                            )
+                        )
+                        activePreviewLines.add("You: $replyText")
+                    }
+                }
+            }
+
+            val dedupedTurns = mergeConversationTurns(emptyList(), extractedTurns)
+            val previewSource = activePreviewLines.ifEmpty { historicPreviewLines }
+            val messagingBody = previewSource.takeLast(3).joinToString("\n").trim()
 
             // 2. BigTextStyle
             val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
@@ -667,12 +952,126 @@ class NephoNotificationListener : NotificationListenerService() {
                 (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                     extras.containsKey(Notification.EXTRA_PICTURE_ICON))
 
+            val combinedMessagingBundles: Array<android.os.Parcelable>? = when {
+                historicMessages != null && rawMessages != null -> historicMessages + rawMessages
+                rawMessages != null -> rawMessages
+                else -> historicMessages
+            }
+            val senderHints = extractSenderHints(
+                extras = extras,
+                rawMessages = combinedMessagingBundles,
+                selfDisplayName = selfDisplayName,
+                selfKey = selfKey,
+                selfUri = selfUri,
+                conversationTitle = resolvedTitle
+            )
+
             return ExtractedNotificationContent(
                 title = if (resolvedTitle.isNotEmpty() || latestMessagingSender.isNotEmpty()) finalTitle else "",
                 body = directBody.ifEmpty { subText },
                 hasDirectBodyText = directBody.isNotEmpty(),
-                hasMedia = hasMedia
+                hasMedia = hasMedia,
+                senderHints = senderHints,
+                conversationTurns = dedupedTurns,
+                isLatestTurnFromUser = dedupedTurns.lastOrNull()?.isFromUser == true
             )
+        }
+
+        internal fun isMessagingSenderSelf(
+            hasSenderPerson: Boolean,
+            senderName: String,
+            senderKey: String?,
+            senderUri: String?,
+            selfDisplayName: String,
+            selfKey: String?,
+            selfUri: String?,
+            conversationTitle: String
+        ): Boolean {
+            val cleanSender = senderName.trim()
+            // Android MessagingStyle convention: a null sender (no Person and no name) means the local user
+            if (!hasSenderPerson && cleanSender.isEmpty()) return true
+            if (!selfKey.isNullOrBlank() && !senderKey.isNullOrBlank() && senderKey == selfKey) return true
+            if (!selfUri.isNullOrBlank() && !senderUri.isNullOrBlank() && senderUri.equals(selfUri, ignoreCase = true)) {
+                return true
+            }
+            val cleanSelf = selfDisplayName.trim()
+            val cleanTitle = conversationTitle.trim()
+            if (cleanSelf.isNotEmpty() &&
+                cleanSender.equals(cleanSelf, ignoreCase = true) &&
+                !cleanSelf.equals(cleanTitle, ignoreCase = true)
+            ) {
+                return true
+            }
+            if ((cleanSender.equals("You", ignoreCase = true) || cleanSender.equals("Me", ignoreCase = true)) &&
+                !cleanSender.equals(cleanTitle, ignoreCase = true)
+            ) {
+                return true
+            }
+            return false
+        }
+
+        @Suppress("DEPRECATION")
+        private fun extractSenderHints(
+            extras: Bundle,
+            rawMessages: Array<android.os.Parcelable>?,
+            selfDisplayName: String = "",
+            selfKey: String? = null,
+            selfUri: String? = null,
+            conversationTitle: String = ""
+        ): List<String> {
+            val hints = LinkedHashSet<String>()
+            fun addHint(raw: String?) {
+                val clean = raw?.trim()?.removePrefix("mailto:")?.removePrefix("tel:")?.trim().orEmpty()
+                if (clean.isNotEmpty()) hints.add(clean)
+            }
+
+            addHint(extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString())
+            addHint(extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT)?.toString())
+            addHint(extras.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString())
+            addHint(extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString())
+            addHint(extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString())
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                runCatching {
+                    extras.getParcelableArrayList<Person>(Notification.EXTRA_PEOPLE_LIST)
+                }.getOrNull()?.forEach { person ->
+                    addHint(person.name?.toString())
+                    addHint(person.uri)
+                    addHint(person.key)
+                }
+            }
+            runCatching {
+                extras.getStringArray(Notification.EXTRA_PEOPLE)
+            }.getOrNull()?.forEach { addHint(it) }
+
+            rawMessages?.forEach { entry ->
+                val bundle = entry as? Bundle ?: return@forEach
+                val senderName = extractSenderName(bundle)
+                val person = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    bundle.getParcelable<Person>("sender_person")
+                } else {
+                    null
+                }
+                val isSelf = isMessagingSenderSelf(
+                    hasSenderPerson = person != null,
+                    senderName = senderName,
+                    senderKey = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) person?.key?.trim() else null,
+                    senderUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) person?.uri?.trim() else null,
+                    selfDisplayName = selfDisplayName,
+                    selfKey = selfKey,
+                    selfUri = selfUri,
+                    conversationTitle = conversationTitle
+                )
+                if (!isSelf) {
+                    addHint(senderName)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        addHint(person?.uri)
+                        addHint(person?.key)
+                    }
+                }
+            }
+
+            return hints.toList()
         }
 
         @Suppress("DEPRECATION")

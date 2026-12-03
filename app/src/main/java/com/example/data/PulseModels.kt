@@ -13,6 +13,18 @@ data class ReplyEntry(
     val gifPath: String? = null
 )
 
+/**
+ * Represents a single chronological turn inside a messaging conversation thread,
+ * including both incoming messages and replies made by the user (whether sent
+ * from Nepho or pulled from the messaging app's MessagingStyle history).
+ */
+data class ConversationTurn(
+    val text: String,
+    val timestamp: Long,
+    val senderName: String = "",
+    val isFromUser: Boolean = false
+)
+
 data class PulseNotificationItem(
     val key: String,
     val notificationId: Int,
@@ -31,7 +43,8 @@ data class PulseNotificationItem(
     val sourceChannel: String,
     val isStarred: Boolean = false,
     val reminderAt: Long? = null,
-    val reminderNote: String? = null
+    val reminderNote: String? = null,
+    val conversationTurns: List<ConversationTurn> = emptyList()
 ) {
     val supportedApp: SupportedApp
         get() = SupportedApp.fromPackageName(packageName)
@@ -43,6 +56,22 @@ data class PulseNotificationItem(
     /** URLs in the message body that point at directly renderable images or GIFs. */
     val imageUrls: List<String>
         get() = urls.filter { UrlExtractor.isImageUrl(it) }
+
+    /** Native activity-based reply action label (e.g., Gmail's "Reply" or "Reply all") when RemoteInput is absent. */
+    val nativeReplyActionLabel: String?
+        get() = secondaryActions.firstOrNull { isNativeReplyActionLabel(it) }
+
+    /** True when the user can reply either via inline RemoteInput or via a native app Reply action. */
+    val hasAnyReplyAction: Boolean
+        get() = canReply || nativeReplyActionLabel != null
+}
+
+fun isNativeReplyActionLabel(label: String): Boolean {
+    val normalized = label.trim().lowercase()
+    return normalized == "reply" ||
+        normalized == "reply all" ||
+        normalized == "quick reply" ||
+        normalized.startsWith("reply ")
 }
 
 data class ExtractedLinkItem(
@@ -65,7 +94,10 @@ data class SessionMetrics(
     val totalInWindow: Int = 0,
     val unreadTotal: Int = 0,
     val unreadByApp: Map<SupportedApp, Int> = emptyMap(),
-    val totalLinks: Int = 0
+    val totalStarred: Int = 0,
+    val totalLinks: Int = 0,
+    val heldWaitingCount: Int = 0,
+    val priorityCount: Int = 0
 )
 
 enum class ShadeMode {
@@ -84,7 +116,8 @@ data class AppShadePreference(
     val appLabel: String,
     val isOptedIn: Boolean,
     val shadeMode: ShadeMode,
-    val isCoreApp: Boolean
+    val isCoreApp: Boolean,
+    val isPriorityApp: Boolean = false
 )
 
 object PulseJsonCodec {
@@ -136,4 +169,112 @@ object PulseJsonCodec {
             emptyList()
         }
     }
+
+    fun encodeConversationTurns(turns: List<ConversationTurn>): String {
+        val array = JSONArray()
+        turns.forEach { turn ->
+            array.put(
+                JSONObject().apply {
+                    put("text", turn.text)
+                    put("timestamp", turn.timestamp)
+                    if (turn.senderName.isNotBlank()) {
+                        put("senderName", turn.senderName)
+                    }
+                    put("isFromUser", turn.isFromUser)
+                }
+            )
+        }
+        return array.toString()
+    }
+
+    fun decodeConversationTurns(raw: String): List<ConversationTurn> {
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { idx ->
+                val obj = array.getJSONObject(idx)
+                val text = obj.optString("text").trim()
+                if (text.isEmpty()) return@mapNotNull null
+                ConversationTurn(
+                    text = text,
+                    timestamp = obj.optLong("timestamp", 0L),
+                    senderName = obj.optString("senderName").trim(),
+                    isFromUser = obj.optBoolean("isFromUser", false)
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+}
+
+private const val TURN_DEDUPE_WINDOW_MS = 120_000L
+
+/**
+ * Merges [existing] and [incoming] conversation turns in ascending chronological order,
+ * deduplicating overlapping messages/replies that messaging apps echo across updates.
+ */
+fun mergeConversationTurns(
+    existing: List<ConversationTurn>,
+    incoming: List<ConversationTurn>,
+    maxTurns: Int = 40
+): List<ConversationTurn> {
+    if (existing.isEmpty() && incoming.isEmpty()) return emptyList()
+    val merged = ArrayList<ConversationTurn>(existing.size + incoming.size)
+    for (candidate in existing + incoming) {
+        val cleanText = candidate.text.trim()
+        if (cleanText.isEmpty()) continue
+        val normText = cleanText.lowercase()
+        val matchIdx = merged.indexOfFirst { prev ->
+            prev.isFromUser == candidate.isFromUser &&
+                prev.text.trim().lowercase() == normText &&
+                kotlin.math.abs(prev.timestamp - candidate.timestamp) <= TURN_DEDUPE_WINDOW_MS
+        }
+        if (matchIdx >= 0) {
+            val prev = merged[matchIdx]
+            merged[matchIdx] = prev.copy(
+                senderName = prev.senderName.ifBlank { candidate.senderName },
+                timestamp = if (prev.timestamp > 0L) prev.timestamp else candidate.timestamp
+            )
+        } else {
+            merged.add(candidate.copy(text = cleanText))
+        }
+    }
+    return merged
+        .sortedBy { it.timestamp }
+        .takeLast(maxTurns)
+}
+
+/**
+ * Merges user replies sent from Nepho with user replies pulled from the messaging app,
+ * avoiding duplicate entries when the messaging app echoes a Nepho-sent reply back.
+ */
+fun mergeUserReplies(
+    existing: List<ReplyEntry>,
+    incomingFromApp: List<ReplyEntry>,
+    maxReplies: Int = 30
+): List<ReplyEntry> {
+    if (existing.isEmpty() && incomingFromApp.isEmpty()) return emptyList()
+    val merged = ArrayList<ReplyEntry>(existing.size + incomingFromApp.size)
+    for (candidate in existing + incomingFromApp) {
+        val cleanText = candidate.text.trim()
+        if (cleanText.isEmpty()) continue
+        val normText = cleanText.lowercase()
+        val matchIdx = merged.indexOfFirst { prev ->
+            prev.text.trim().lowercase() == normText &&
+                kotlin.math.abs(prev.sentAt - candidate.sentAt) <= TURN_DEDUPE_WINDOW_MS
+        }
+        if (matchIdx >= 0) {
+            val prev = merged[matchIdx]
+            merged[matchIdx] = prev.copy(
+                gifPath = prev.gifPath ?: candidate.gifPath,
+                sentAt = if (prev.sentAt > 0L) prev.sentAt else candidate.sentAt
+            )
+        } else {
+            merged.add(candidate.copy(text = cleanText))
+        }
+    }
+    return merged
+        .sortedBy { it.sentAt }
+        .takeLast(maxReplies)
 }

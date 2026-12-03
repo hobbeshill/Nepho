@@ -1,5 +1,8 @@
 package com.example.ui
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -8,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,6 +19,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -46,7 +51,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,6 +62,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -91,8 +100,8 @@ internal fun computeLetterOffsetInDrawer(
 }
 
 /**
- * Full-height alphabetical A–Z app drawer sheet opened when swiping up from the bottom of the
- * home screen (or swiping up when the home screen cannot scroll further).
+ * Full-height alphabetical A–Z app drawer sheet opened when swiping up on the bottom bar
+ * (BottomShortcutDock or BottomEdgeAppDrawerHandle).
  * Keeps the search field and A–Z letter jump bar pinned at the top while the grouped app list
  * scrolls underneath.
  */
@@ -121,6 +130,10 @@ fun AlphabeticalAppDrawerSheet(
         LauncherAppCatalog.groupAlphabetically(filteredApps)
     }
 
+    LaunchedEffect(searchQuery) {
+        listState.scrollToItem(0)
+    }
+
     ModalBottomSheet(
         onDismissRequest = {
             focusManager.clearFocus(force = true)
@@ -130,12 +143,14 @@ fun AlphabeticalAppDrawerSheet(
         sheetState = sheetState,
         containerColor = palette.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         modifier = Modifier.testTag("alphabetical_app_drawer_sheet")
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.9f),
+                .fillMaxHeight(0.9f)
+                .statusBarsPadding(),
             contentAlignment = Alignment.TopCenter
         ) {
             Column(
@@ -145,9 +160,20 @@ fun AlphabeticalAppDrawerSheet(
                     .fillMaxHeight()
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // Solid opaque pinned top header (title + search input + A-Z strip)
+                Surface(
+                    color = palette.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .zIndex(1f)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                 // Header row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -310,15 +336,24 @@ fun AlphabeticalAppDrawerSheet(
                         }
                     }
                 }
+                }
+                }
 
-                // Alphabetical grouped app list
+                HorizontalDivider(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = palette.border
+                )
+
+                // Alphabetical grouped app list clipped strictly below the search header
+                val isSearching = searchQuery.isNotBlank()
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .clipToBounds()
                         .testTag("alphabetical_drawer_list"),
-                    contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (groupedApps.isEmpty()) {
@@ -326,6 +361,7 @@ fun AlphabeticalAppDrawerSheet(
                             val emptyShape = RoundedCornerShape(16.dp)
                             Card(
                                 modifier = Modifier
+                                    .then(if (isSearching) Modifier else Modifier.animateItem())
                                     .fillMaxWidth()
                                     .clip(emptyShape)
                                     .calmingLitBorder(
@@ -355,6 +391,7 @@ fun AlphabeticalAppDrawerSheet(
                             item(key = "sheet_drawer_section_$letter") {
                                 Row(
                                     modifier = Modifier
+                                        .then(if (isSearching) Modifier else Modifier.animateItem())
                                         .fillMaxWidth()
                                         .padding(top = 4.dp, bottom = 2.dp)
                                         .testTag("alphabetical_drawer_section_$letter"),
@@ -391,6 +428,7 @@ fun AlphabeticalAppDrawerSheet(
                                     shape = rowShape,
                                     color = palette.elevatedSurface,
                                     modifier = Modifier
+                                        .then(if (isSearching) Modifier else Modifier.animateItem())
                                         .fillMaxWidth()
                                         .clip(rowShape)
                                         .calmingLitBorder(
@@ -467,19 +505,36 @@ fun BottomEdgeAppDrawerHandle(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalNephoPalette.current
+    val lightingPhase = LocalCalmLightingPhase.current
     val accessibilityLabel = stringResource(R.string.bottom_edge_open_apps_desc)
+    var dragProgress by remember { mutableFloatStateOf(0f) }
+    val animMs = if (lightingPhase.isMotionEnabled) 160 else 0
+    val animatedPullGlow by animateFloatAsState(
+        targetValue = dragProgress,
+        animationSpec = tween(durationMillis = animMs),
+        label = "bottom_edge_pull_glow"
+    )
+    val pillWidth by animateDpAsState(
+        targetValue = 40.dp + (22.dp * animatedPullGlow),
+        animationSpec = tween(durationMillis = animMs),
+        label = "bottom_edge_pill_width"
+    )
 
     Surface(
         color = palette.background,
         modifier = modifier
             .fillMaxWidth()
             .calmingLitBorder(
-                accentColor = palette.accent,
+                accentColor = if (animatedPullGlow > 0.08f) palette.calmBlueBright else palette.accent,
                 strokeWidth = 1.dp,
                 intensity = CalmBorderIntensity.SUBTLE,
-                topEdgeOnly = true
+                topEdgeOnly = true,
+                extraGlowBoost = animatedPullGlow
             )
-            .swipeUpGestureOverlay(onSwipeUp = onOpenDrawer)
+            .swipeUpGestureOverlay(
+                onSwipeUp = onOpenDrawer,
+                onDragProgress = { dragProgress = it }
+            )
             .testTag("bottom_drawer_swipe_handle")
     ) {
         Box(
@@ -494,10 +549,14 @@ fun BottomEdgeAppDrawerHandle(
         ) {
             Box(
                 modifier = Modifier
-                    .width(40.dp)
+                    .width(pillWidth)
                     .height(4.dp)
                     .clip(CircleShape)
-                    .background(palette.accent.copy(alpha = 0.55f))
+                    .background(
+                        palette.accent.copy(
+                            alpha = (0.52f + 0.42f * animatedPullGlow).coerceIn(0f, 1f)
+                        )
+                    )
             )
         }
     }

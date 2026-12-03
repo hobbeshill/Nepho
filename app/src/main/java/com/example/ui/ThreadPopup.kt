@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -39,9 +40,11 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AlarmOn
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.AlarmAdd
 import androidx.compose.material.icons.outlined.GifBox
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -92,6 +96,145 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+
+internal data class ThreadTimelineBubble(
+    val id: String,
+    val text: String,
+    val timestamp: Long,
+    val senderName: String,
+    val isFromUser: Boolean,
+    val mediaSources: List<String> = emptyList(),
+    val gifPath: String? = null,
+    val appLabel: String = ""
+)
+
+private data class RawTimelineBubble(
+    val text: String,
+    val timestamp: Long,
+    val senderName: String,
+    val isFromUser: Boolean,
+    val mediaSources: List<String> = emptyList(),
+    val gifPath: String? = null,
+    val appLabel: String = "",
+    val orderIndex: Int = 0
+)
+
+private const val TIMELINE_DEDUPE_WINDOW_MS = 120_000L
+
+/**
+ * Builds a deduplicated conversation timeline from captured [PulseNotificationItem]s,
+ * their parsed [com.example.data.ConversationTurn]s (including replies sent inside messaging apps),
+ * and replies sent from Nepho.
+ *
+ * Returns items ordered **newest-first** so index `0` is always the most recent message or reply,
+ * placing it closest to the reply composer when displayed inside a `LazyColumn(reverseLayout = true)`.
+ */
+internal fun buildThreadTimeline(threadItems: List<PulseNotificationItem>): List<ThreadTimelineBubble> {
+    if (threadItems.isEmpty()) return emptyList()
+
+    val raw = mutableListOf<RawTimelineBubble>()
+    var seq = 0
+
+    threadItems.sortedBy { it.postTime }.forEach { item ->
+        val itemMedia = buildList {
+            item.imageUri?.takeIf { it.isNotBlank() }?.let { add(it) }
+            item.imageUrls.filter { it.isNotBlank() }.forEach { add(it) }
+        }.distinct()
+
+        if (item.conversationTurns.isNotEmpty()) {
+            val turns = item.conversationTurns.sortedBy { it.timestamp }
+            val mediaTargetIdx = turns.indexOfLast { !it.isFromUser }.takeIf { it >= 0 } ?: turns.lastIndex
+            turns.forEachIndexed { idx, turn ->
+                val cleanText = turn.text.trim()
+                val turnMedia = if (idx == mediaTargetIdx) itemMedia else emptyList()
+                if (cleanText.isNotEmpty() || turnMedia.isNotEmpty()) {
+                    raw += RawTimelineBubble(
+                        text = cleanText,
+                        timestamp = turn.timestamp,
+                        senderName = turn.senderName.trim(),
+                        isFromUser = turn.isFromUser,
+                        mediaSources = turnMedia,
+                        appLabel = item.appLabel,
+                        orderIndex = seq++
+                    )
+                }
+            }
+        } else {
+            val cleanBody = item.body.trim()
+            if (cleanBody.isNotEmpty() || itemMedia.isNotEmpty()) {
+                raw += RawTimelineBubble(
+                    text = cleanBody,
+                    timestamp = item.postTime,
+                    senderName = item.title.trim(),
+                    isFromUser = false,
+                    mediaSources = itemMedia,
+                    appLabel = item.appLabel,
+                    orderIndex = seq++
+                )
+            }
+        }
+
+        item.replies.forEach { reply ->
+            val cleanReply = reply.text.trim()
+            val cleanGif = reply.gifPath?.takeIf { it.isNotBlank() }
+            if (cleanReply.isNotEmpty() || cleanGif != null) {
+                raw += RawTimelineBubble(
+                    text = cleanReply,
+                    timestamp = reply.sentAt,
+                    senderName = "",
+                    isFromUser = true,
+                    gifPath = cleanGif,
+                    appLabel = item.appLabel,
+                    orderIndex = seq++
+                )
+            }
+        }
+    }
+
+    val sortedChronological = raw.sortedWith(
+        compareBy<RawTimelineBubble> { it.timestamp }.thenBy { it.orderIndex }
+    )
+
+    val deduplicated = mutableListOf<RawTimelineBubble>()
+    for (candidate in sortedChronological) {
+        val candidateKey = candidate.text.lowercase(Locale.ROOT)
+        val matchIdx = deduplicated.indexOfLast { existing ->
+            existing.isFromUser == candidate.isFromUser &&
+                existing.text.lowercase(Locale.ROOT) == candidateKey &&
+                abs(existing.timestamp - candidate.timestamp) <= TIMELINE_DEDUPE_WINDOW_MS &&
+                (candidateKey.isNotEmpty() || existing.gifPath == candidate.gifPath)
+        }
+        if (matchIdx >= 0) {
+            val existing = deduplicated[matchIdx]
+            deduplicated[matchIdx] = existing.copy(
+                senderName = existing.senderName.ifBlank { candidate.senderName },
+                mediaSources = (existing.mediaSources + candidate.mediaSources).distinct(),
+                gifPath = existing.gifPath?.takeIf { it.isNotBlank() } ?: candidate.gifPath,
+                appLabel = existing.appLabel.ifBlank { candidate.appLabel }
+            )
+        } else {
+            deduplicated += candidate
+        }
+    }
+
+    val newestFirst = deduplicated.sortedWith(
+        compareByDescending<RawTimelineBubble> { it.timestamp }.thenByDescending { it.orderIndex }
+    )
+
+    return newestFirst.mapIndexed { idx, bubble ->
+        ThreadTimelineBubble(
+            id = "${if (bubble.isFromUser) "u" else "i"}_${bubble.timestamp}_${idx}_${bubble.text.hashCode()}",
+            text = bubble.text,
+            timestamp = bubble.timestamp,
+            senderName = bubble.senderName,
+            isFromUser = bubble.isFromUser,
+            mediaSources = bubble.mediaSources,
+            gifPath = bubble.gifPath,
+            appLabel = bubble.appLabel
+        )
+    }
+}
 
 /**
  * Closeable popup that expands a conversation thread (text threads, X/Twitter threads,
@@ -112,13 +255,22 @@ fun ThreadPopupDialog(
     onSendReply: (String, String, Uri?, CachedGifAttachment?) -> Unit,
     onDismissThread: (List<String>) -> Unit,
     onSecondaryAction: (String, String) -> Unit,
-    initialStagedGif: CachedGifAttachment? = null
+    initialStagedGif: CachedGifAttachment? = null,
+    isPriorityEligible: Boolean = false,
+    isPriorityContact: Boolean = false,
+    onTogglePriority: (() -> Unit)? = null
 ) {
     if (threadItems.isEmpty()) return
     val latest = threadItems.last()
     val replyTarget = threadItems.lastOrNull { it.canReply }
     val isDirectGifApp = GifReplyStore.isDirectSharePreferredApp(latest.packageName)
     val composerTarget = replyTarget ?: latest.takeIf { isDirectGifApp }
+    val nativeReplyTarget = if (composerTarget == null) {
+        threadItems.lastOrNull { it.nativeReplyActionLabel != null }
+    } else {
+        null
+    }
+    val nativeReplyLabel = nativeReplyTarget?.nativeReplyActionLabel
     val app = latest.supportedApp
     val timeFormatter = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
     val scope = rememberCoroutineScope()
@@ -227,23 +379,53 @@ fun ThreadPopupDialog(
                             )
                         }
                     }
-                    IconButton(
-                        onClick = onDismissRequest,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("close_thread_popup_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(R.string.thread_close),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isPriorityEligible && onTogglePriority != null) {
+                            IconButton(
+                                onClick = onTogglePriority,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("thread_priority_toggle_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isPriorityContact) Icons.Filled.Shield else Icons.Outlined.Shield,
+                                    contentDescription = if (isPriorityContact) {
+                                        stringResource(R.string.priority_unmark_sender_desc, latest.title)
+                                    } else {
+                                        stringResource(R.string.priority_mark_sender_desc, latest.title)
+                                    },
+                                    tint = if (isPriorityContact) EmeraldOk else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onDismissRequest,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("close_thread_popup_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = stringResource(R.string.thread_close),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
                 HorizontalDivider(color = BorderHairline)
 
+                val timelineNewestFirst = remember(threadItems) { buildThreadTimeline(threadItems) }
+                val listState = rememberLazyListState()
+                LaunchedEffect(timelineNewestFirst.firstOrNull()?.id, timelineNewestFirst.size) {
+                    if (timelineNewestFirst.isNotEmpty()) {
+                        listState.scrollToItem(0)
+                    }
+                }
+
                 LazyColumn(
+                    state = listState,
+                    reverseLayout = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
@@ -251,54 +433,32 @@ fun ThreadPopupDialog(
                         .testTag("thread_message_list"),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(items = threadItems, key = { it.key }) { message ->
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = ElevatedSurface,
-                                modifier = Modifier.fillMaxWidth()
+                    items(items = timelineNewestFirst, key = { it.id }) { bubble ->
+                        if (bubble.isFromUser) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 28.dp),
+                                contentAlignment = Alignment.CenterEnd
                             ) {
-                                Column(
+                                Surface(
+                                    shape = RoundedCornerShape(
+                                        topStart = 14.dp,
+                                        topEnd = 14.dp,
+                                        bottomStart = 14.dp,
+                                        bottomEnd = 4.dp
+                                    ),
+                                    color = HighSurface,
+                                    border = BorderStroke(1.dp, EmeraldOk.copy(alpha = 0.35f)),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = timeFormatter.format(Date(message.postTime)),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = message.body,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    val mediaSources = buildList {
-                                        message.imageUri?.let { add(it) }
-                                        addAll(message.imageUrls)
-                                    }
-                                    mediaSources.forEach { source ->
-                                        NotificationMediaImage(
-                                            source = source,
-                                            contentDescription = "Image from ${message.appLabel}",
-                                            modifier = Modifier.fillMaxWidth(),
-                                            maxHeight = 260.dp
-                                        )
-                                    }
-                                }
-                            }
-                            message.replies.forEach { reply ->
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = HighSurface,
-                                    modifier = Modifier.fillMaxWidth()
+                                        .testTag("thread_user_bubble")
                                 ) {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 10.dp, vertical = 8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -306,9 +466,8 @@ fun ThreadPopupDialog(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Row(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.weight(1f)
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.AutoMirrored.Filled.Reply,
@@ -317,25 +476,111 @@ fun ThreadPopupDialog(
                                                     modifier = Modifier.size(14.dp)
                                                 )
                                                 Text(
-                                                    text = "You: ${reply.text}",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurface
+                                                    text = stringResource(R.string.thread_sender_you),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = EmeraldOk
                                                 )
                                             }
                                             Text(
-                                                text = timeFormatter.format(Date(reply.sentAt)),
+                                                text = timeFormatter.format(Date(bubble.timestamp)),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = EmeraldOk
                                             )
                                         }
-                                        if (!reply.gifPath.isNullOrBlank()) {
+                                        if (bubble.text.isNotBlank()) {
+                                            Text(
+                                                text = bubble.text,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                        if (!bubble.gifPath.isNullOrBlank()) {
                                             NotificationMediaImage(
-                                                source = reply.gifPath,
+                                                source = bubble.gifPath,
                                                 contentDescription = stringResource(R.string.gif_sent_reply_description),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .testTag("thread_sent_reply_gif"),
                                                 maxHeight = 140.dp
+                                            )
+                                        }
+                                        bubble.mediaSources.forEach { source ->
+                                            NotificationMediaImage(
+                                                source = source,
+                                                contentDescription = "Image from ${bubble.appLabel.ifBlank { latest.appLabel }}",
+                                                modifier = Modifier.fillMaxWidth(),
+                                                maxHeight = 260.dp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(end = 28.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(
+                                        topStart = 14.dp,
+                                        topEnd = 14.dp,
+                                        bottomEnd = 14.dp,
+                                        bottomStart = 4.dp
+                                    ),
+                                    color = ElevatedSurface,
+                                    border = BorderStroke(1.dp, BorderHairline.copy(alpha = 0.5f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("thread_incoming_bubble")
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        val showSenderName = bubble.senderName.isNotBlank() &&
+                                            !bubble.senderName.equals(latest.title, ignoreCase = true)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (showSenderName) {
+                                                Text(
+                                                    text = bubble.senderName,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = app.accentColor,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .padding(end = 8.dp)
+                                                )
+                                            }
+                                            Text(
+                                                text = timeFormatter.format(Date(bubble.timestamp)),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (bubble.text.isNotBlank()) {
+                                            Text(
+                                                text = bubble.text,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                        bubble.mediaSources.forEach { source ->
+                                            NotificationMediaImage(
+                                                source = source,
+                                                contentDescription = "Image from ${bubble.appLabel.ifBlank { latest.appLabel }}",
+                                                modifier = Modifier.fillMaxWidth(),
+                                                maxHeight = 260.dp
                                             )
                                         }
                                     }
@@ -572,6 +817,31 @@ fun ThreadPopupDialog(
                             }
                         }
                     }
+                } else if (nativeReplyTarget != null && nativeReplyLabel != null) {
+                    Button(
+                        onClick = { onSecondaryAction(nativeReplyTarget.key, nativeReplyLabel) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("thread_native_reply_button"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CyanPulse,
+                            contentColor = ObsidianBackground
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Reply,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.action_reply_in_app, latest.appLabel),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 Row(
@@ -622,20 +892,22 @@ fun ThreadPopupDialog(
                             style = MaterialTheme.typography.labelMedium
                         )
                     }
-                    latest.secondaryActions.forEach { actionLabel ->
-                        TextButton(
-                            onClick = { onSecondaryAction(latest.key, actionLabel) },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("thread_secondary_action_$actionLabel")
-                        ) {
-                            Text(
-                                text = actionLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = CyanPulse
-                            )
+                    latest.secondaryActions
+                        .filterNot { actionLabel -> nativeReplyLabel != null && actionLabel == nativeReplyLabel }
+                        .forEach { actionLabel ->
+                            TextButton(
+                                onClick = { onSecondaryAction(latest.key, actionLabel) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("thread_secondary_action_$actionLabel")
+                            ) {
+                                Text(
+                                    text = actionLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CyanPulse
+                                )
+                            }
                         }
-                    }
                 }
             }
         }

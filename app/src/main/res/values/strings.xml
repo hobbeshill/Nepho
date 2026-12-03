@@ -3,7 +3,7 @@
     <string name="app_header_tagline">mental clarity</string>
     <string name="app_version_short">v%1$s</string>
     <string name="tab_feed">Feed</string>
-    <string name="tab_vault">Links Vault</string>
+    <string name="tab_starred">Starred</string>
     <string name="action_more_options">More options</string>
     <string name="action_compose_capture">Add Custom Capture</string>
     <string name="listener_service_name">Nepho Notification Interceptor</string>
@@ -21,7 +21,7 @@
     <string name="shade_mode_silent">Silent (Feed Only)</string>
     <string name="shade_mode_nepho_alert">Single Nepho Alert</string>
     <string name="search_feed_hint">Search sender, message, or app...</string>
-    <string name="search_vault_hint">Search URLs, domains, or senders...</string>
+    <string name="search_starred_hint">Search starred messages or apps...</string>
     <string name="filter_all_apps">All Apps</string>
     <string name="filter_unread_only">Unread Only</string>
     <string name="filter_has_links">Has Links</string>
@@ -46,8 +46,17 @@
     <string name="action_copy_link">Copy Link</string>
     <string name="feed_empty_title">All Caught Up</string>
     <string name="feed_empty_subtitle">Incoming alerts from all apps appear here once Notification Access is granted and clear automatically when you act on them.</string>
-    <string name="vault_empty_title">Links Vault is Empty</string>
-    <string name="vault_empty_subtitle">URLs detected in incoming messages are automatically deduplicated and saved here.</string>
+    <string name="starred_empty_title">Starred Drawer is Empty</string>
+    <string name="starred_empty_subtitle">Star any message in your Feed—tap the star or swipe left—to move it here, organized under the app it came from.</string>
+    <string name="starred_search_empty_subtitle">No starred messages match \"%1$s\".</string>
+    <string name="starred_drawer_header">Starred Messages</string>
+    <string name="starred_moved_toast">Moved to Starred</string>
+    <string name="starred_returned_toast">Returned to Feed</string>
+    <string name="starred_view_action">View</string>
+    <string name="starred_group_count">%1$d starred</string>
+    <string name="starred_group_status_quiet">Saved</string>
+    <string name="card_open_link_single">Open link: %1$s</string>
+    <string name="card_open_links_count">Open link (+%1$d more)</string>
     <string name="notification_channel_name">Nepho Single Alerts</string>
     <string name="notification_channel_desc">Single replacement notifications for apps configured to show a Nepho shade alert</string>
     <string name="reminder_channel_name">Nepho Message Reminders</string>
@@ -62,6 +71,7 @@
     <string name="media_load_failed">Could not load this picture or GIF.</string>
     <string name="thread_close">Close thread</string>
     <string name="thread_dismiss_all">Dismiss Thread</string>
+    <string name="thread_sender_you">You</string>
     <string name="card_thread_hint">Tap to expand thread</string>
     <string name="card_thread_hint_with_replies">Tap to expand thread • %1$d reply(ies) sent</string>
     <string name="action_undo">Undo</string>
@@ -222,7 +232,7 @@
     <string name="dock_jump_clock">Clock</string>
     <string name="dock_jump_music">Music</string>
     <string name="dock_jump_feed">Feed</string>
-    <string name="dock_jump_vault">Links Vault</string>
+    <string name="dock_jump_starred">Starred</string>
     <string name="dock_jump_apps">A–Z Apps</string>
     <string name="dock_edit_shortcuts">Edit</string>
     <string name="dock_done_editing">Done</string>
@@ -319,7 +329,7 @@
     <!-- Calm Minimalism & Flexible Home Layout -->
     <string name="action_home_layout_and_calm">Home Layout &amp; Calm Mode</string>
     <string name="home_layout_subtitle">Show, reorder, or minimize sections, and adjust calm visual settings.</string>
-    <string name="home_section_inbox">Inbox (Feed &amp; Vault)</string>
+    <string name="home_section_inbox">Inbox (Feed &amp; Starred)</string>
     <string name="home_section_move_up">Move %1$s up</string>
     <string name="home_section_move_down">Move %1$s down</string>
     <string name="home_section_minimize">Minimize %1$s</string>
@@ -362,6 +372,145 @@
     <string name="health_dot_reconnecting_desc">Reconnecting notification listener</string>
     <string name="health_dot_disconnected_desc">Notification listener disconnected</string>
     <string name="health_dot_access_off_desc">Notification access is off</string>
+
+    <!-- Calm Lighting & Motion Studio -->
+    <string name="calm_atmosphere_title">Lighting &amp; Motion</string>
+    <string name="calm_preview_title">Live Calm Atmosphere</string>
+    <string name="calm_preview_subtitle">Synchronized border glow &amp; ambient motion</string>
+    <string name="calm_lighting_style_label">Border Lighting Style</string>
+    <string name="calm_lighting_style_breathing_sweep">Breathing &amp; Sweep</string>
+    <string name="calm_lighting_style_aurora">Aurora Shimmer</string>
+    <string name="calm_lighting_style_moonlight">Moonlight Halo</string>
+    <string name="calm_lighting_style_tide">Tide Wave</string>
+    <string name="calm_lighting_style_still_mist">Still Mist</string>
+    <string name="calm_lighting_style_off">Off</string>
+    <string name="calm_glow_intensity_label">Glow Intensity</string>
+    <string name="calm_glow_whisper">Whisper</string>
+    <string name="calm_glow_balanced">Balanced</string>
+    <string name="calm_glow_radiant">Radiant</string>
+    <string name="calm_animation_pace_label">Animation Pace</string>
+    <string name="calm_pace_drift">Drift</string>
+    <string name="calm_pace_serene">Serene</string>
+    <string name="calm_pace_flow">Flow</string>
+    <string name="calm_pace_still">Still</string>
+    <string name="calm_backdrop_label">Ambient Backdrop</string>
+    <string name="calm_backdrop_soft_aurora">Soft Aurora</string>
+    <string name="calm_backdrop_horizon">Midnight Horizon</string>
+    <string name="calm_backdrop_mist">Breathing Mist</string>
+    <string name="calm_backdrop_off">Off</string>
+
+    <!-- Priority Quiet Shield & Pull-to-Check Inbox -->
+    <string name="priority_channel_name">Nepho Priority Contacts</string>
+    <string name="priority_channel_desc">Immediate alerts for Priority senders in Gmail and Messages</string>
+    <string name="action_priority_shield">Priority Contacts &amp; Quiet Shield</string>
+    <string name="priority_shield_title">Priority Quiet Shield</string>
+    <string name="priority_shield_subtitle">Priority contacts (Gmail &amp; Messages) and Priority apps always break through immediately. All other notifications stay silently in the separate Quiet tab until you choose to check them.</string>
+    <string name="priority_shield_toggle_label">Block non-priority until pull</string>
+    <string name="priority_shield_toggle_desc">Hold non-priority apps and senders silently until you pull for messages</string>
+    <string name="priority_channel_messages">Messages</string>
+    <string name="priority_channel_gmail">Gmail</string>
+    <string name="priority_input_messages_hint">Phone number or sender name</string>
+    <string name="priority_input_gmail_hint">Email address or sender name</string>
+    <string name="priority_add_button">Add Priority</string>
+    <string name="priority_suggested_header">Quick add from recent Gmail &amp; Messages</string>
+    <string name="priority_saved_header">Priority Circle (Gmail &amp; Messages)</string>
+    <string name="priority_empty_contacts">No priority contacts yet. Add a phone number, email address, or name above to let them break through anytime.</string>
+    <string name="priority_remove_desc">Remove %1$s from Priority</string>
+    <string name="priority_badge_label">Priority</string>
+    <string name="priority_bar_active_title">Priority Shield</string>
+    <string name="priority_bar_quiet_ready">Only Priority contacts and apps appear here</string>
+    <string name="priority_bar_waiting_quiet">Only Priority contacts and apps appear here</string>
+    <string name="priority_bar_waiting_count">Only Priority contacts and apps appear here</string>
+    <string name="priority_bar_pull_action">Check</string>
+    <string name="priority_bar_pulling">Checking…</string>
+    <string name="priority_bar_manage_action">Priority</string>
+    <string name="priority_pull_revealed_toast">Checked Quiet inbox — %1$d shown</string>
+    <string name="priority_pull_none_toast">Quiet inbox is up to date</string>
+    <string name="priority_added_toast">Marked %1$s as Priority (%2$s)</string>
+    <string name="priority_removed_toast">Removed %1$s from Priority</string>
+    <string name="priority_held_capture_toast">Saved quietly in Quiet tab</string>
+    <string name="priority_pull_now_action">Check</string>
+    <string name="priority_mark_sender_desc">Mark %1$s as Priority</string>
+    <string name="priority_unmark_sender_desc">Remove %1$s from Priority</string>
+    <string name="minimized_inbox_shield_quiet">Priority Shield active</string>
+    <string name="action_done">Done</string>
+
+    <!-- Starlight Bokeh, Touch Ripples & Reflection Categories -->
+    <string name="calm_starlight_label">Starlight bokeh particles</string>
+    <string name="calm_starlight_desc">Soft glowing light motes drifting slowly behind your home screen</string>
+    <string name="calm_touch_ripples_label">Touch &amp; pull ripple glow</string>
+    <string name="calm_touch_ripples_desc">Gentle expanding halo on touch and when pulling for messages</string>
+    <string name="calm_preview_tap_subtitle">Tap here to test touch ripples • Live starlight &amp; border glow</string>
+    <string name="reflection_category_wisdom">Wisdom</string>
+    <string name="reflection_category_breathe">Breathe</string>
+    <string name="reflection_category_calm_note">Calm Note</string>
+
+    <!-- Priority Contacts Picker & Live Autocomplete -->
+    <string name="priority_pick_phone_contact">Pick Phone Contact</string>
+    <string name="priority_pick_email_contact">Pick Email Contact</string>
+    <string name="priority_browse_contacts_action">Load Contacts</string>
+    <string name="priority_contacts_messages_header">Contacts with phone numbers (tap to add)</string>
+    <string name="priority_contacts_gmail_header">Contacts with email addresses (tap to add)</string>
+    <string name="priority_contacts_loading">Loading contacts…</string>
+    <string name="priority_contacts_empty_channel">No saved contacts with %1$s found.</string>
+    <string name="priority_contacts_no_match">No contacts match “%1$s”.</string>
+    <string name="priority_contacts_picker_unavailable">Contacts app is unavailable on this device.</string>
+    <string name="priority_contacts_permission_denied">Contacts permission not granted. You can still use Pick Contact or type manually.</string>
+    <string name="priority_contacts_kind_phone">phone numbers</string>
+    <string name="priority_contacts_kind_email">email addresses</string>
+
+    <!-- Priority Apps in Settings -->
+    <string name="shade_prefs_description">Mark any app Priority so its notifications always come through immediately, even while Priority Quiet Shield is active. Or pick Silence (feed only), Block, or opt out per app.</string>
+    <string name="shade_prefs_search_hint">Search installed apps…</string>
+    <string name="shade_prefs_clear_search_desc">Clear app search</string>
+    <string name="shade_prefs_filter_priority_only">Priority (%1$d)</string>
+    <string name="shade_prefs_no_matching_apps">No apps match “%1$s”.</string>
+    <string name="shade_prefs_priority_chip">Priority</string>
+    <string name="shade_prefs_priority_active_desc">Priority — always comes through immediately, bypassing Priority Quiet Shield</string>
+    <string name="shade_prefs_priority_opted_out_desc">Priority &amp; opted out — original app notifications always come through untouched</string>
+    <string name="priority_apps_section_header">Priority Apps (Always Come Through)</string>
+    <string name="priority_apps_empty">No Priority apps yet. Mark any app Priority in App &amp; Shade Rules so its alerts never wait for a pull.</string>
+    <string name="priority_apps_manage_button">Manage Priority Apps</string>
+    <string name="priority_app_enabled_toast">%1$s marked Priority — alerts will always come through</string>
+    <string name="priority_app_disabled_toast">Removed %1$s from Priority apps</string>
+
+    <!-- Separate Priority & Quiet Inbox Tabs -->
+    <string name="tab_priority">Priority</string>
+    <string name="tab_quiet">Quiet</string>
+    <string name="quiet_inbox_title">Quiet Inbox</string>
+    <string name="quiet_inbox_subtitle">Non-priority messages — check at your own pace</string>
+    <string name="quiet_inbox_check_action">Check</string>
+    <string name="quiet_inbox_checking">Checking…</string>
+    <string name="quiet_inbox_empty_title">Your quiet space</string>
+    <string name="quiet_inbox_empty_body">Non-priority messages stay completely separate here with no alerts or nudges. Pull down or tap Check whenever you want to look.</string>
+
+    <!-- Collapsible Tasks Drawer & Priority Inbox Waiting Cue -->
+    <string name="home_section_tasks">Tasks</string>
+    <string name="dock_jump_tasks">Tasks</string>
+    <string name="minimized_tasks_label">Tasks</string>
+    <string name="tasks_add_hint">Add a task…</string>
+    <string name="tasks_add_desc">Add task</string>
+    <string name="tasks_clear_completed">Clear completed</string>
+    <string name="tasks_clear_completed_count">Clear completed (%1$d)</string>
+    <string name="tasks_empty_title">Clear mind, open list</string>
+    <string name="tasks_empty_body">Capture a task above and check it off when done.</string>
+    <string name="tasks_open_count">%1$d open</string>
+    <string name="tasks_all_clear">All clear</string>
+    <string name="tasks_cleared_toast">Cleared %1$d completed task(s)</string>
+    <string name="tasks_delete_desc">Delete task</string>
+    <string name="tasks_toggle_complete_desc">Toggle task complete</string>
+    <string name="tasks_drag_handle_desc">Drag to reorder task</string>
+    <string name="tasks_move_up">Move task up</string>
+    <string name="tasks_move_down">Move task down</string>
+    <string name="minimized_inbox_priority_waiting">Priority message waiting</string>
+    <string name="minimized_inbox_priority_waiting_count">%1$d priority unread</string>
+
+    <!-- Direct Reply & Native Reply Feedback -->
+    <string name="action_reply">Reply</string>
+    <string name="action_reply_in_app">Reply in %1$s</string>
+    <string name="card_reply_cue">Reply</string>
+    <string name="reply_fallback_opened_toast">Opened %1$s to complete your reply</string>
+    <string name="reply_failed_toast">Unable to send reply right now. Open %1$s to reply.</string>
 </resources>
 
 

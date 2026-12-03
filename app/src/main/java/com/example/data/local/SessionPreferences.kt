@@ -8,6 +8,10 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.PriorityChannel
+import com.example.data.PriorityContact
+import com.example.data.PriorityShieldPolicy
+import com.example.data.PriorityShieldPrefs
 import com.example.data.ShadeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -15,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 import java.util.Locale
+import java.util.UUID
 
 data class StoredWeatherPrefs(
     val locationName: String = "",
@@ -40,11 +45,12 @@ enum class HomeSectionId {
     CLOCK,
     MUSIC,
     CALENDAR,
+    TASKS,
     INBOX,
     APPS;
 
     companion object {
-        val DEFAULT_ORDER: List<HomeSectionId> = listOf(CLOCK, MUSIC, CALENDAR, INBOX, APPS)
+        val DEFAULT_ORDER: List<HomeSectionId> = listOf(CLOCK, MUSIC, CALENDAR, TASKS, INBOX, APPS)
 
         fun normalizeOrder(raw: List<HomeSectionId>): List<HomeSectionId> {
             val seen = LinkedHashSet<HomeSectionId>()
@@ -55,11 +61,50 @@ enum class HomeSectionId {
     }
 }
 
-/** Low-stimulation visual preferences; defaults to calm minimalist appearance. */
+/** Selectable calming border lighting style across Nepho. */
+enum class CalmLightingStyle {
+    BREATHING_SWEEP,
+    AURORA_SHIMMER,
+    MOONLIGHT_HALO,
+    TIDE_WAVE,
+    STILL_MIST,
+    OFF
+}
+
+/** Selectable luminance strength for calming borders and atmospheric glow. */
+enum class CalmGlowIntensity {
+    WHISPER,
+    BALANCED,
+    RADIANT
+}
+
+/** Selectable motion tempo for lighting cycles and UI transitions. */
+enum class CalmAnimationPace {
+    DRIFT,
+    SERENE,
+    FLOW,
+    STILL
+}
+
+/** Selectable ambient canvas glow drawn softly behind the home screen. */
+enum class CalmBackdropStyle {
+    SOFT_AURORA,
+    MIDNIGHT_HORIZON,
+    BREATHING_MIST,
+    OFF
+}
+
+/** Low-stimulation visual, lighting, and animation preferences; defaults to calm minimalist serenity. */
 data class CalmVisualPrefs(
     val calmPaletteEnabled: Boolean = true,
     val monochromeIcons: Boolean = true,
-    val hideUnreadCounts: Boolean = true
+    val hideUnreadCounts: Boolean = true,
+    val lightingStyle: CalmLightingStyle = CalmLightingStyle.BREATHING_SWEEP,
+    val glowIntensity: CalmGlowIntensity = CalmGlowIntensity.BALANCED,
+    val animationPace: CalmAnimationPace = CalmAnimationPace.SERENE,
+    val backdropStyle: CalmBackdropStyle = CalmBackdropStyle.SOFT_AURORA,
+    val starlightParticlesEnabled: Boolean = true,
+    val touchRipplesEnabled: Boolean = true
 )
 
 /** Which optional home screen sections the user wants rendered, their order, and minimized states. */
@@ -67,6 +112,7 @@ data class HomeSectionPrefs(
     val showClock: Boolean = true,
     val showMusic: Boolean = true,
     val showCalendar: Boolean = true,
+    val showTasks: Boolean = true,
     val showInbox: Boolean = true,
     val showAppDrawer: Boolean = true,
     val showShortcutDock: Boolean = true,
@@ -80,6 +126,7 @@ data class HomeSectionPrefs(
         HomeSectionId.CLOCK -> showClock
         HomeSectionId.MUSIC -> showMusic
         HomeSectionId.CALENDAR -> showCalendar
+        HomeSectionId.TASKS -> showTasks
         HomeSectionId.INBOX -> showInbox
         HomeSectionId.APPS -> showAppDrawer
     }
@@ -90,6 +137,7 @@ data class HomeSectionPrefs(
         HomeSectionId.CLOCK -> copy(showClock = visible)
         HomeSectionId.MUSIC -> copy(showMusic = visible)
         HomeSectionId.CALENDAR -> copy(showCalendar = visible)
+        HomeSectionId.TASKS -> copy(showTasks = visible)
         HomeSectionId.INBOX -> copy(showInbox = visible)
         HomeSectionId.APPS -> copy(showAppDrawer = visible)
     }
@@ -140,6 +188,7 @@ class SessionPreferences(private val context: Context) {
         val HOME_SHOW_CLOCK = booleanPreferencesKey("home_show_clock")
         val HOME_SHOW_MUSIC = booleanPreferencesKey("home_show_music")
         val HOME_SHOW_CALENDAR = booleanPreferencesKey("home_show_calendar")
+        val HOME_SHOW_TASKS = booleanPreferencesKey("home_show_tasks")
         val HOME_SHOW_INBOX = booleanPreferencesKey("home_show_inbox")
         val HOME_SHOW_APP_DRAWER = booleanPreferencesKey("home_show_app_drawer")
         val HOME_SHOW_SHORTCUT_DOCK = booleanPreferencesKey("home_show_shortcut_dock")
@@ -148,7 +197,17 @@ class SessionPreferences(private val context: Context) {
         val CALM_PALETTE_ENABLED = booleanPreferencesKey("calm_palette_enabled")
         val CALM_MONOCHROME_ICONS = booleanPreferencesKey("calm_monochrome_icons")
         val CALM_HIDE_UNREAD_COUNTS = booleanPreferencesKey("calm_hide_unread_counts")
+        val CALM_LIGHTING_STYLE = stringPreferencesKey("calm_lighting_style")
+        val CALM_GLOW_INTENSITY = stringPreferencesKey("calm_glow_intensity")
+        val CALM_ANIMATION_PACE = stringPreferencesKey("calm_animation_pace")
+        val CALM_BACKDROP_STYLE = stringPreferencesKey("calm_backdrop_style")
+        val CALM_STARLIGHT_PARTICLES_ENABLED = booleanPreferencesKey("calm_starlight_particles_enabled")
+        val CALM_TOUCH_RIPPLES_ENABLED = booleanPreferencesKey("calm_touch_ripples_enabled")
         val LAST_AUTO_RESTART_AT = longPreferencesKey("listener_last_auto_restart_at")
+        val PRIORITY_SHIELD_ENABLED = booleanPreferencesKey("priority_shield_enabled")
+        val PRIORITY_CONTACTS_JSON = stringPreferencesKey("priority_contacts_json")
+        val PRIORITY_LAST_PULLED_AT = longPreferencesKey("priority_last_pulled_at")
+        val PRIORITY_APP_PACKAGES_JSON = stringPreferencesKey("priority_app_packages_json")
     }
 
     val sessionOpenedAtFlow: Flow<Long> = context.pulseSessionDataStore.data.map { prefs ->
@@ -227,6 +286,7 @@ class SessionPreferences(private val context: Context) {
             showClock = prefs[Keys.HOME_SHOW_CLOCK] ?: true,
             showMusic = prefs[Keys.HOME_SHOW_MUSIC] ?: true,
             showCalendar = prefs[Keys.HOME_SHOW_CALENDAR] ?: true,
+            showTasks = prefs[Keys.HOME_SHOW_TASKS] ?: true,
             showInbox = prefs[Keys.HOME_SHOW_INBOX] ?: true,
             showAppDrawer = prefs[Keys.HOME_SHOW_APP_DRAWER] ?: true,
             showShortcutDock = prefs[Keys.HOME_SHOW_SHORTCUT_DOCK] ?: true,
@@ -239,9 +299,120 @@ class SessionPreferences(private val context: Context) {
         CalmVisualPrefs(
             calmPaletteEnabled = prefs[Keys.CALM_PALETTE_ENABLED] ?: true,
             monochromeIcons = prefs[Keys.CALM_MONOCHROME_ICONS] ?: true,
-            hideUnreadCounts = prefs[Keys.CALM_HIDE_UNREAD_COUNTS] ?: true
+            hideUnreadCounts = prefs[Keys.CALM_HIDE_UNREAD_COUNTS] ?: true,
+            lightingStyle = parseEnum(prefs[Keys.CALM_LIGHTING_STYLE], CalmLightingStyle.BREATHING_SWEEP),
+            glowIntensity = parseEnum(prefs[Keys.CALM_GLOW_INTENSITY], CalmGlowIntensity.BALANCED),
+            animationPace = parseEnum(prefs[Keys.CALM_ANIMATION_PACE], CalmAnimationPace.SERENE),
+            backdropStyle = parseEnum(prefs[Keys.CALM_BACKDROP_STYLE], CalmBackdropStyle.SOFT_AURORA),
+            starlightParticlesEnabled = prefs[Keys.CALM_STARLIGHT_PARTICLES_ENABLED] ?: true,
+            touchRipplesEnabled = prefs[Keys.CALM_TOUCH_RIPPLES_ENABLED] ?: true
         )
     }.distinctUntilChanged()
+
+    val priorityShieldPrefsFlow: Flow<PriorityShieldPrefs> = context.pulseSessionDataStore.data.map { prefs ->
+        PriorityShieldPrefs(
+            enabled = prefs[Keys.PRIORITY_SHIELD_ENABLED] ?: true,
+            contacts = decodePriorityContacts(prefs[Keys.PRIORITY_CONTACTS_JSON]),
+            lastPulledAtMillis = prefs[Keys.PRIORITY_LAST_PULLED_AT] ?: 0L,
+            priorityAppPackages = decodeStringSet(prefs[Keys.PRIORITY_APP_PACKAGES_JSON])
+        )
+    }.distinctUntilChanged()
+
+    suspend fun getPriorityShieldPrefs(): PriorityShieldPrefs = priorityShieldPrefsFlow.first()
+
+    suspend fun setPriorityShieldEnabled(enabled: Boolean) {
+        context.pulseSessionDataStore.edit { prefs ->
+            prefs[Keys.PRIORITY_SHIELD_ENABLED] = enabled
+        }
+    }
+
+    suspend fun addPriorityContact(
+        channel: PriorityChannel,
+        query: String,
+        label: String = ""
+    ): PriorityContact? {
+        val cleanQuery = query.trim()
+        if (cleanQuery.isEmpty()) return null
+        val cleanLabel = label.trim()
+        val queryDigits = if (channel == PriorityChannel.MESSAGES && PriorityShieldPolicy.isPhoneLikeQuery(cleanQuery)) {
+            PriorityShieldPolicy.normalizePhoneDigits(cleanQuery)
+        } else {
+            ""
+        }
+        var created: PriorityContact? = null
+        context.pulseSessionDataStore.edit { prefs ->
+            val existing = decodePriorityContacts(prefs[Keys.PRIORITY_CONTACTS_JSON]).toMutableList()
+            val duplicateIdx = existing.indexOfFirst { saved ->
+                if (saved.channel != channel) return@indexOfFirst false
+                if (saved.query.equals(cleanQuery, ignoreCase = true)) return@indexOfFirst true
+                if (queryDigits.length >= 7 && PriorityShieldPolicy.isPhoneLikeQuery(saved.query)) {
+                    PriorityShieldPolicy.normalizePhoneDigits(saved.query) == queryDigits
+                } else {
+                    false
+                }
+            }
+            if (duplicateIdx >= 0) {
+                val existingEntry = existing[duplicateIdx]
+                if (cleanLabel.isNotEmpty() && existingEntry.label.isBlank()) {
+                    val enriched = existingEntry.copy(label = cleanLabel)
+                    existing[duplicateIdx] = enriched
+                    prefs[Keys.PRIORITY_CONTACTS_JSON] = encodePriorityContacts(existing)
+                    created = enriched
+                } else {
+                    created = existingEntry
+                }
+            } else {
+                val entry = PriorityContact(
+                    id = UUID.randomUUID().toString(),
+                    channel = channel,
+                    query = cleanQuery,
+                    label = cleanLabel
+                )
+                existing.add(0, entry)
+                prefs[Keys.PRIORITY_CONTACTS_JSON] = encodePriorityContacts(existing)
+                created = entry
+            }
+        }
+        return created
+    }
+
+    suspend fun removePriorityContact(contactId: String) {
+        context.pulseSessionDataStore.edit { prefs ->
+            val existing = decodePriorityContacts(prefs[Keys.PRIORITY_CONTACTS_JSON])
+            val updated = existing.filterNot { it.id == contactId }
+            prefs[Keys.PRIORITY_CONTACTS_JSON] = encodePriorityContacts(updated)
+        }
+    }
+
+    suspend fun markMessagesPulled(timestampMillis: Long = System.currentTimeMillis()): Long {
+        var applied = timestampMillis
+        context.pulseSessionDataStore.edit { prefs ->
+            val current = prefs[Keys.PRIORITY_LAST_PULLED_AT] ?: 0L
+            applied = maxOf(current, timestampMillis)
+            prefs[Keys.PRIORITY_LAST_PULLED_AT] = applied
+        }
+        return applied
+    }
+
+    suspend fun setAppPriority(packageName: String, isPriority: Boolean) {
+        val cleanPkg = packageName.trim()
+        if (cleanPkg.isEmpty()) return
+        context.pulseSessionDataStore.edit { prefs ->
+            val current = decodeStringSet(prefs[Keys.PRIORITY_APP_PACKAGES_JSON]).toMutableSet()
+            if (isPriority) {
+                current.add(cleanPkg)
+                // If this app was previously blocked, switch its shade mode out of BLOCKED so it comes through cleanly
+                val modes = decodeShadeModeMap(prefs[Keys.PER_APP_SHADE_MODES]).toMutableMap()
+                if (modes[cleanPkg] == ShadeMode.BLOCKED) {
+                    modes[cleanPkg] = ShadeMode.NEPHO_ALERT
+                    prefs[Keys.PER_APP_SHADE_MODES] = encodeShadeModeMap(modes)
+                }
+            } else {
+                current.remove(cleanPkg)
+            }
+            prefs[Keys.PRIORITY_APP_PACKAGES_JSON] = encodeStringSet(current)
+        }
+    }
 
     suspend fun setHomeSections(sections: HomeSectionPrefs) {
         val normalized = sections.normalizedOrder
@@ -249,6 +420,7 @@ class SessionPreferences(private val context: Context) {
             prefs[Keys.HOME_SHOW_CLOCK] = sections.showClock
             prefs[Keys.HOME_SHOW_MUSIC] = sections.showMusic
             prefs[Keys.HOME_SHOW_CALENDAR] = sections.showCalendar
+            prefs[Keys.HOME_SHOW_TASKS] = sections.showTasks
             prefs[Keys.HOME_SHOW_INBOX] = sections.showInbox
             prefs[Keys.HOME_SHOW_APP_DRAWER] = sections.showAppDrawer
             prefs[Keys.HOME_SHOW_SHORTCUT_DOCK] = sections.showShortcutDock
@@ -262,6 +434,12 @@ class SessionPreferences(private val context: Context) {
             prefs[Keys.CALM_PALETTE_ENABLED] = calmPrefs.calmPaletteEnabled
             prefs[Keys.CALM_MONOCHROME_ICONS] = calmPrefs.monochromeIcons
             prefs[Keys.CALM_HIDE_UNREAD_COUNTS] = calmPrefs.hideUnreadCounts
+            prefs[Keys.CALM_LIGHTING_STYLE] = calmPrefs.lightingStyle.name
+            prefs[Keys.CALM_GLOW_INTENSITY] = calmPrefs.glowIntensity.name
+            prefs[Keys.CALM_ANIMATION_PACE] = calmPrefs.animationPace.name
+            prefs[Keys.CALM_BACKDROP_STYLE] = calmPrefs.backdropStyle.name
+            prefs[Keys.CALM_STARLIGHT_PARTICLES_ENABLED] = calmPrefs.starlightParticlesEnabled
+            prefs[Keys.CALM_TOUCH_RIPPLES_ENABLED] = calmPrefs.touchRipplesEnabled
         }
     }
 
@@ -317,6 +495,12 @@ class SessionPreferences(private val context: Context) {
             val current = decodeShadeModeMap(prefs[Keys.PER_APP_SHADE_MODES]).toMutableMap()
             current[packageName] = mode
             prefs[Keys.PER_APP_SHADE_MODES] = encodeShadeModeMap(current)
+            if (mode == ShadeMode.BLOCKED) {
+                val priorityApps = decodeStringSet(prefs[Keys.PRIORITY_APP_PACKAGES_JSON]).toMutableSet()
+                if (priorityApps.remove(packageName)) {
+                    prefs[Keys.PRIORITY_APP_PACKAGES_JSON] = encodeStringSet(priorityApps)
+                }
+            }
         }
     }
 
@@ -425,6 +609,11 @@ class SessionPreferences(private val context: Context) {
         }
     }
 
+    private inline fun <reified T : Enum<T>> parseEnum(raw: String?, fallback: T): T {
+        if (raw.isNullOrBlank()) return fallback
+        return runCatching { enumValueOf<T>(raw) }.getOrDefault(fallback)
+    }
+
     private fun parseShadeMode(raw: String?): ShadeMode {
         return raw?.let { runCatching { ShadeMode.valueOf(it) }.getOrNull() } ?: ShadeMode.SILENT
     }
@@ -509,6 +698,43 @@ class SessionPreferences(private val context: Context) {
             for (i in 0 until array.length()) {
                 val value = array.optString(i)
                 if (value.isNotBlank()) result.add(value)
+            }
+            result
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun encodePriorityContacts(contacts: List<PriorityContact>): String {
+        val array = org.json.JSONArray()
+        contacts.forEach { contact ->
+            array.put(
+                JSONObject().apply {
+                    put("id", contact.id)
+                    put("channel", contact.channel.name)
+                    put("query", contact.query)
+                    if (contact.label.isNotBlank()) put("label", contact.label)
+                }
+            )
+        }
+        return array.toString()
+    }
+
+    private fun decodePriorityContacts(raw: String?): List<PriorityContact> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val array = org.json.JSONArray(raw)
+            val result = ArrayList<PriorityContact>(array.length())
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val id = obj.optString("id").ifBlank { UUID.randomUUID().toString() }
+                val channel = runCatching {
+                    PriorityChannel.valueOf(obj.optString("channel"))
+                }.getOrNull() ?: continue
+                val query = obj.optString("query").trim()
+                if (query.isEmpty()) continue
+                val label = obj.optString("label").trim()
+                result.add(PriorityContact(id = id, channel = channel, query = query, label = label))
             }
             result
         } catch (_: Exception) {

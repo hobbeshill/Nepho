@@ -14,8 +14,16 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.example.data.CachedGifAttachment
 import com.example.data.CaptureOutcome
+import com.example.data.PriorityChannel
+import com.example.data.PriorityContact
+import com.example.data.PriorityShieldPolicy
+import com.example.data.PriorityShieldPrefs
 import com.example.data.PulseNotificationItem
 import com.example.data.SupportedApp
+import com.example.data.local.CalmAnimationPace
+import com.example.data.local.CalmBackdropStyle
+import com.example.data.local.CalmGlowIntensity
+import com.example.data.local.CalmLightingStyle
 import com.example.data.local.CalmVisualPrefs
 import com.example.data.local.CaptureDiagnosticEntity
 import com.example.data.local.HomeSectionId
@@ -45,16 +53,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.LazyColumn
 import com.example.launcher.LauncherAppCatalog
 import com.example.ui.AlphabeticalAppDrawerSheet
+import com.example.ui.BottomEdgeAppDrawerHandle
 import com.example.ui.CaptureDiagnosticsDialog
 import com.example.ui.HomeCalendarCard
 import com.example.ui.HomeClockCard
 import com.example.ui.HomeMusicCard
 import com.example.ui.HomeSectionsDialog
 import com.example.ui.InboxModeSwitcher
+import com.example.ui.InboxPartitioner
 import com.example.ui.KeyboardInputBoundsRegistry
-import com.example.ui.LinksVaultTab
 import com.example.ui.ListenerHealthState
 import com.example.ui.LocalKeyboardInputBoundsRegistry
+import com.example.ui.StarredDrawerTab
 import com.example.ui.MinimizedAppDrawerBar
 import com.example.ui.MinimizedCalendarBar
 import com.example.ui.MinimizedClockBar
@@ -62,6 +72,7 @@ import com.example.ui.MinimizedInboxBar
 import com.example.ui.MinimizedMusicBar
 import com.example.ui.MusicServicePickerDialog
 import com.example.ui.NephoHeaderTitle
+import com.example.ui.PriorityShieldDialog
 import com.example.ui.PulseTab
 import com.example.ui.QuickAlarmDialog
 import com.example.ui.RestartNephoMenuItem
@@ -121,14 +132,12 @@ class ChromeOsUiTest {
                     selectedAppFilter = selected.value,
                     unreadOnly = false,
                     hasLinksOnly = false,
-                    starredOnly = false,
                     bannerDismissed = true,
                     hasNotificationPermission = true,
                     isNotificationAccessGranted = true,
                     onSelectAppFilter = { selected.value = it },
                     onToggleUnreadOnly = {},
                     onToggleHasLinksOnly = {},
-                    onToggleStarredOnly = {},
                     onRequestNotificationPermission = {},
                     onOpenNotificationAccessSettings = {},
                     onOpenShadePreferences = {},
@@ -144,7 +153,7 @@ class ChromeOsUiTest {
                     onClearGroup = { _, _ -> },
                     onOpenReminderDialog = {},
                     onDismissItem = {},
-                    onOpenVaultTab = {}
+                    onOpenUrl = {}
                 )
             }
         }
@@ -747,8 +756,8 @@ class ChromeOsUiTest {
     }
 
     @Test
-    fun `LinksVaultTab keeps search bar and app drawer search notifies focus and filters apps`() {
-        val vaultQuery = mutableStateOf("")
+    fun `StarredDrawerTab keeps search bar and app drawer search notifies focus and filters apps`() {
+        val starredQuery = mutableStateOf("")
         val appQuery = mutableStateOf("")
         var searchFocusedCount = 0
         val apps = listOf(
@@ -763,11 +772,16 @@ class ChromeOsUiTest {
                     LauncherAppCatalog.filterApps(apps, appQuery.value)
                 )
                 androidx.compose.foundation.layout.Column {
-                    LinksVaultTab(
-                        links = emptyList(),
-                        searchQuery = vaultQuery.value,
-                        onSearchQueryChange = { vaultQuery.value = it },
-                        onToggleLinkStar = { _, _ -> },
+                    StarredDrawerTab(
+                        starredNotifications = emptyList(),
+                        searchQuery = starredQuery.value,
+                        onSearchQueryChange = { starredQuery.value = it },
+                        onOpenThread = {},
+                        onOpenApp = {},
+                        onUnstar = {},
+                        onSwipeUnstar = {},
+                        onSwipeStarBlocked = {},
+                        onOpenReminderDialog = {},
                         modifier = Modifier.weight(1f)
                     )
                     LazyColumn(modifier = Modifier.weight(1f)) {
@@ -789,10 +803,10 @@ class ChromeOsUiTest {
             }
         }
 
-        // Links Vault retains its search input
-        composeRule.onNodeWithTag("vault_search_input").assertIsDisplayed().performTextInput("github")
+        // Starred drawer retains its search input and shows calm empty state
+        composeRule.onNodeWithTag("starred_search_input").assertIsDisplayed().performTextInput("github")
         composeRule.runOnIdle {
-            assertEquals("github", vaultQuery.value)
+            assertEquals("github", starredQuery.value)
         }
 
         // Focusing & typing in the app drawer search bar fires focus callback and narrows visible apps
@@ -908,7 +922,7 @@ class ChromeOsUiTest {
                     )
                     MinimizedInboxBar(
                         unreadCount = 4,
-                        linksCount = 2,
+                        starredCount = 2,
                         onExpand = { expandedInbox = true }
                     )
                     MinimizedAppDrawerBar(
@@ -968,14 +982,12 @@ class ChromeOsUiTest {
                     selectedAppFilter = null,
                     unreadOnly = false,
                     hasLinksOnly = false,
-                    starredOnly = false,
                     bannerDismissed = true,
                     hasNotificationPermission = true,
                     isNotificationAccessGranted = true,
                     onSelectAppFilter = {},
                     onToggleUnreadOnly = {},
                     onToggleHasLinksOnly = {},
-                    onToggleStarredOnly = {},
                     onRequestNotificationPermission = {},
                     onOpenNotificationAccessSettings = {},
                     onOpenShadePreferences = {},
@@ -991,23 +1003,20 @@ class ChromeOsUiTest {
                     onClearGroup = { _, _ -> },
                     onOpenReminderDialog = {},
                     onDismissItem = {},
-                    onOpenVaultTab = {},
+                    onOpenUrl = {},
                     initialFiltersExpanded = false
                 )
             }
         }
 
-        // Filters start collapsed behind quiet toggle pill
-        composeRule.onNodeWithTag("feed_filter_toggle_button").assertIsDisplayed()
+        // Filter controls are removed so messages appear immediately as the primary focus
+        composeRule.onNodeWithTag("feed_filter_toggle_button").assertDoesNotExist()
         composeRule.onNodeWithTag("filter_chip_gmail").assertDoesNotExist()
+        composeRule.onNodeWithTag("notification_card_msg_calm_1").assertIsDisplayed()
         // In Calm Mode, inline card action buttons are omitted and group shows quiet status
         composeRule.onNodeWithTag("star_button_msg_calm_1").assertDoesNotExist()
         composeRule.onNodeWithTag("group_quiet_status_${sampleItem.packageName}", useUnmergedTree = true)
             .assertIsDisplayed()
-
-        // Tapping Filter expands the chip rows
-        composeRule.onNodeWithTag("feed_filter_toggle_button").performClick()
-        composeRule.onNodeWithTag("filter_chip_gmail").assertIsDisplayed()
 
         // Switching to Vivid Mode restores inline card action buttons
         composeRule.runOnIdle {
@@ -1087,7 +1096,7 @@ class ChromeOsUiTest {
                 InboxModeSwitcher(
                     selectedTab = PulseTab.FEED,
                     unreadCount = unreadCount.value,
-                    linksCount = 0,
+                    starredCount = 0,
                     onSelectTab = {},
                     onMinimize = {},
                     totalInboxCount = totalCount.value
@@ -1122,7 +1131,7 @@ class ChromeOsUiTest {
             NephoTheme(calmPrefs = CalmVisualPrefs(hideUnreadCounts = true)) {
                 MinimizedInboxBar(
                     unreadCount = unreadCount.value,
-                    linksCount = 0,
+                    starredCount = 0,
                     onExpand = {},
                     totalInboxCount = totalCount.value
                 )
@@ -1193,6 +1202,7 @@ class ChromeOsUiTest {
         val hiddenSomeRestClosed = HomeSectionPrefs(
             showMusic = false,
             showCalendar = false,
+            showTasks = false,
             minimizedSections = setOf(HomeSectionId.CLOCK, HomeSectionId.INBOX, HomeSectionId.APPS)
         )
         assertTrue(areAllVisibleSectionsMinimized(hiddenSomeRestClosed))
@@ -1209,14 +1219,12 @@ class ChromeOsUiTest {
                     selectedAppFilter = null,
                     unreadOnly = false,
                     hasLinksOnly = false,
-                    starredOnly = false,
                     bannerDismissed = true,
                     hasNotificationPermission = true,
                     isNotificationAccessGranted = true,
                     onSelectAppFilter = {},
                     onToggleUnreadOnly = {},
                     onToggleHasLinksOnly = {},
-                    onToggleStarredOnly = {},
                     onRequestNotificationPermission = {},
                     onOpenNotificationAccessSettings = {},
                     onOpenShadePreferences = {},
@@ -1232,7 +1240,7 @@ class ChromeOsUiTest {
                     onClearGroup = { _, _ -> },
                     onOpenReminderDialog = {},
                     onDismissItem = {},
-                    onOpenVaultTab = {}
+                    onOpenUrl = {}
                 )
             }
         }
@@ -1465,6 +1473,334 @@ class ChromeOsUiTest {
         composeRule.onNodeWithTag("health_status_text_notification_listener", useUnmergedTree = true)
             .assertIsDisplayed()
             .assertTextContains("Reconnecting…")
+    }
+
+    @Test
+    fun `Swiping up on home body never opens alphabetical drawer while swiping up on bottom bar does`() {
+        var drawerOpens = 0
+
+        composeRule.setContent {
+            NephoTheme {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // Home body configured exactly like PulseHubApp: no upward-swipe drawer trigger
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .homeScreenGestures(
+                                onDoubleTapScreenOff = {},
+                                onSwipeLeftGoogleSearch = {}
+                            )
+                            .testTag("home_body_only")
+                    )
+                    BottomEdgeAppDrawerHandle(
+                        onOpenDrawer = { drawerOpens++ },
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+            }
+        }
+
+        // Swiping up from middle or upper half of home body must NOT open alphabetical app drawer
+        composeRule.onNodeWithTag("home_body_only").performTouchInput {
+            swipeUp(startY = centerY, endY = top + 40f)
+        }
+        composeRule.runOnIdle {
+            assertEquals(0, drawerOpens)
+        }
+
+        // Swiping up directly on the bottom bar handle opens the alphabetical app drawer
+        composeRule.onNodeWithTag("bottom_drawer_swipe_handle").performTouchInput {
+            swipeUp(startY = centerY, endY = centerY - 220f)
+        }
+        composeRule.runOnIdle {
+            assertEquals(1, drawerOpens)
+        }
+    }
+
+    @Test
+    fun `HomeSectionsDialog displays live calm atmosphere preview and updates lighting glow pace and backdrop`() {
+        val calmState = mutableStateOf(CalmVisualPrefs())
+
+        composeRule.setContent {
+            NephoTheme(calmPrefs = calmState.value) {
+                HomeSectionsDialog(
+                    sections = HomeSectionPrefs(),
+                    onSetSections = {},
+                    onDismiss = {},
+                    calmPrefs = calmState.value,
+                    onSetCalmPrefs = { calmState.value = it }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("calm_atmosphere_preview").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("calm_lighting_style_aurora_shimmer").performScrollTo().performClick()
+        composeRule.onNodeWithTag("calm_glow_intensity_radiant").performScrollTo().performClick()
+        composeRule.onNodeWithTag("calm_animation_pace_drift").performScrollTo().performClick()
+        composeRule.onNodeWithTag("calm_backdrop_style_breathing_mist").performScrollTo().performClick()
+
+        composeRule.runOnIdle {
+            assertEquals(CalmLightingStyle.AURORA_SHIMMER, calmState.value.lightingStyle)
+            assertEquals(CalmGlowIntensity.RADIANT, calmState.value.glowIntensity)
+            assertEquals(CalmAnimationPace.DRIFT, calmState.value.animationPace)
+            assertEquals(CalmBackdropStyle.BREATHING_MIST, calmState.value.backdropStyle)
+        }
+    }
+
+    @Test
+    fun `starring a message moves it from Feed into Starred under its app heading and unstarring returns it to Feed`() {
+        val selectedTab = mutableStateOf(PulseTab.FEED)
+        val items = mutableStateOf(
+            listOf(
+                PulseNotificationItem(
+                    key = "gmail_star_1",
+                    notificationId = 101,
+                    packageName = SupportedApp.GMAIL.packageName,
+                    appLabel = "Gmail",
+                    title = "Alex",
+                    body = "Quarterly review notes ready",
+                    postTime = 1_763_571_600_000L,
+                    isRead = false,
+                    isDismissed = false,
+                    canReply = false,
+                    secondaryActions = emptyList(),
+                    replies = emptyList(),
+                    urls = listOf("https://example.com/notes"),
+                    sourceChannel = "TEST",
+                    isStarred = false
+                )
+            )
+        )
+        var openedUrl: String? = null
+
+        fun toggleStar(key: String) {
+            items.value = items.value.map { item ->
+                if (item.key == key) item.copy(isStarred = !item.isStarred) else item
+            }
+        }
+
+        composeRule.setContent {
+            NephoTheme(calmPrefs = CalmVisualPrefs(calmPaletteEnabled = false, hideUnreadCounts = false)) {
+                val feedList = InboxPartitioner.feedItems(items.value)
+                val starredList = InboxPartitioner.starredItems(items.value)
+                androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxSize()) {
+                    InboxModeSwitcher(
+                        selectedTab = selectedTab.value,
+                        unreadCount = feedList.count { !it.isRead },
+                        starredCount = starredList.size,
+                        onSelectTab = { selectedTab.value = it },
+                        onMinimize = {},
+                        totalInboxCount = feedList.size
+                    )
+                    if (selectedTab.value == PulseTab.FEED) {
+                        FeedTab(
+                            notifications = feedList,
+                            selectedAppFilter = null,
+                            unreadOnly = false,
+                            hasLinksOnly = false,
+                            bannerDismissed = true,
+                            hasNotificationPermission = true,
+                            isNotificationAccessGranted = true,
+                            onSelectAppFilter = {},
+                            onToggleUnreadOnly = {},
+                            onToggleHasLinksOnly = {},
+                            onRequestNotificationPermission = {},
+                            onOpenNotificationAccessSettings = {},
+                            onOpenShadePreferences = {},
+                            onDismissBanner = {},
+                            onOpenThread = {},
+                            onOpenApp = {},
+                            onOpenSelectedApp = {},
+                            onToggleStar = { toggleStar(it) },
+                            onSwipeToggleStar = { toggleStar(it) },
+                            onSwipeDismissItem = {},
+                            onSwipeStarBlocked = {},
+                            onMarkGroupRead = { _, _ -> },
+                            onClearGroup = { _, _ -> },
+                            onOpenReminderDialog = {},
+                            onDismissItem = {},
+                            onOpenUrl = { openedUrl = it },
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        StarredDrawerTab(
+                            starredNotifications = starredList,
+                            searchQuery = "",
+                            onSearchQueryChange = {},
+                            onOpenThread = {},
+                            onOpenApp = {},
+                            onUnstar = { toggleStar(it) },
+                            onSwipeUnstar = { toggleStar(it) },
+                            onSwipeStarBlocked = {},
+                            onOpenReminderDialog = {},
+                            onOpenUrl = { openedUrl = it },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Initially visible in Feed; tapping Star moves it out of Feed
+        composeRule.onNodeWithTag("notification_card_gmail_star_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("star_button_gmail_star_1").performClick()
+        composeRule.onNodeWithTag("notification_card_gmail_star_1").assertDoesNotExist()
+
+        // Switch to Starred tab: message appears beneath its Gmail source app heading
+        composeRule.onNodeWithTag("nav_tab_starred").performClick()
+        composeRule.onNodeWithTag("starred_app_group_header_${SupportedApp.GMAIL.packageName}")
+            .assertIsDisplayed()
+            .assertTextContains("Gmail", substring = true)
+        composeRule.onNodeWithTag("starred_card_gmail_star_1").assertIsDisplayed()
+
+        // Tapping extracted URL chip inside Starred opens browser callback directly
+        composeRule.onNodeWithTag("starred_card_links_chip_gmail_star_1").performClick()
+        composeRule.runOnIdle {
+            assertEquals("https://example.com/notes", openedUrl)
+        }
+
+        // Unstarring removes it from Starred and shows calm empty state
+        composeRule.onNodeWithTag("starred_unstar_button_gmail_star_1").performClick()
+        composeRule.onNodeWithTag("starred_card_gmail_star_1").assertDoesNotExist()
+        composeRule.onNodeWithTag("empty_starred_card").assertIsDisplayed()
+
+        // Returning to Feed confirms the message is back in Feed
+        composeRule.onNodeWithTag("nav_tab_feed").performClick()
+        composeRule.onNodeWithTag("notification_card_gmail_star_1").assertIsDisplayed()
+    }
+
+    @Test
+    fun `PriorityShieldDialog adds and removes Gmail and Messages priority contacts and FeedTab reveals held messages on pull`() {
+        val shieldPrefs = mutableStateOf(
+            PriorityShieldPrefs(
+                enabled = true,
+                contacts = listOf(
+                    PriorityContact(id = "vip_gmail", channel = PriorityChannel.GMAIL, query = "boss@company.com")
+                ),
+                lastPulledAtMillis = 1_000L
+            )
+        )
+        val allFeedItems = listOf(
+            PulseNotificationItem(
+                key = "vip_msg_1",
+                notificationId = 201,
+                packageName = SupportedApp.GMAIL.packageName,
+                appLabel = "Gmail",
+                title = "boss@company.com",
+                body = "Flight confirmation attached",
+                postTime = 2_000L,
+                isRead = false,
+                isDismissed = false,
+                canReply = false,
+                secondaryActions = emptyList(),
+                replies = emptyList(),
+                urls = emptyList(),
+                sourceChannel = "LISTENER",
+                isStarred = false
+            ),
+            PulseNotificationItem(
+                key = "held_twitter_1",
+                notificationId = 202,
+                packageName = SupportedApp.TWITTER.packageName,
+                appLabel = "X (Twitter)",
+                title = "@social",
+                body = "New post waiting quietly",
+                postTime = 2_500L,
+                isRead = false,
+                isDismissed = false,
+                canReply = false,
+                secondaryActions = emptyList(),
+                replies = emptyList(),
+                urls = emptyList(),
+                sourceChannel = "LISTENER",
+                isStarred = false
+            )
+        )
+        val showDialog = mutableStateOf(false)
+
+        composeRule.setContent {
+            NephoTheme {
+                val split = PriorityShieldPolicy.splitPriorityAndQuiet(allFeedItems, shieldPrefs.value)
+                FeedTab(
+                    notifications = split.priorityItems,
+                    selectedAppFilter = null,
+                    unreadOnly = false,
+                    hasLinksOnly = false,
+                    bannerDismissed = true,
+                    hasNotificationPermission = true,
+                    isNotificationAccessGranted = true,
+                    onSelectAppFilter = {},
+                    onToggleUnreadOnly = {},
+                    onToggleHasLinksOnly = {},
+                    onRequestNotificationPermission = {},
+                    onOpenNotificationAccessSettings = {},
+                    onOpenShadePreferences = {},
+                    onDismissBanner = {},
+                    onOpenThread = {},
+                    onOpenApp = {},
+                    onOpenSelectedApp = {},
+                    onToggleStar = {},
+                    onSwipeToggleStar = {},
+                    onSwipeDismissItem = {},
+                    onSwipeStarBlocked = {},
+                    onMarkGroupRead = { _, _ -> },
+                    onClearGroup = { _, _ -> },
+                    onOpenReminderDialog = {},
+                    onDismissItem = {},
+                    onOpenUrl = {},
+                    priorityShieldPrefs = shieldPrefs.value,
+                    heldWaitingCount = 0,
+                    isPullingMessages = false,
+                    onPullMessages = {},
+                    onOpenPriorityDialog = { showDialog.value = true }
+                )
+
+                if (showDialog.value) {
+                    PriorityShieldDialog(
+                        prefs = shieldPrefs.value,
+                        recentSuggestions = emptyList(),
+                        onSetEnabled = { enabled ->
+                            shieldPrefs.value = shieldPrefs.value.copy(enabled = enabled)
+                        },
+                        onAddContact = { channel, query ->
+                            shieldPrefs.value = shieldPrefs.value.copy(
+                                contacts = shieldPrefs.value.contacts + PriorityContact(
+                                    id = "added_1",
+                                    channel = channel,
+                                    query = query
+                                )
+                            )
+                        },
+                        onRemoveContact = { id ->
+                            shieldPrefs.value = shieldPrefs.value.copy(
+                                contacts = shieldPrefs.value.contacts.filterNot { it.id == id }
+                            )
+                        },
+                        onDismiss = { showDialog.value = false }
+                    )
+                }
+            }
+        }
+
+        // Quiet Shield bar is omitted from Feed so Priority messages lead immediately; X (Twitter) stays completely separate
+        composeRule.onNodeWithTag("priority_shield_feed_bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("pull_messages_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("notification_card_vip_msg_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("card_priority_badge_vip_msg_1", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("notification_card_held_twitter_1").assertDoesNotExist()
+
+        // Opening Priority Shield dialog allows adding a Messages priority contact and removing it
+        composeRule.runOnIdle {
+            showDialog.value = true
+        }
+        composeRule.onNodeWithTag("priority_shield_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("priority_channel_messages").performClick()
+        composeRule.onNodeWithTag("priority_contact_input").performTextInput("555-0199")
+        composeRule.onNodeWithTag("priority_contact_add_button").performClick()
+        composeRule.onNodeWithTag("priority_contact_row_added_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("priority_contact_remove_added_1").performClick()
+        composeRule.onNodeWithTag("priority_contact_row_added_1").assertDoesNotExist()
     }
 }
 

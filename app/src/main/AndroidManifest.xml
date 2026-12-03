@@ -7,6 +7,7 @@
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
 
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
@@ -52,6 +53,15 @@
         <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="image/gif" />
+        </intent>
+        <!-- Allow resolving zero-permission system Contact Picker for Messages phone numbers & Gmail emails -->
+        <intent>
+            <action android:name="android.intent.action.PICK" />
+            <data android:mimeType="vnd.android.cursor.dir/phone_v2" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.PICK" />
+            <data android:mimeType="vnd.android.cursor.dir/email_v2" />
         </intent>
     </queries>
 

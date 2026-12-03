@@ -18,6 +18,7 @@ import com.example.data.local.PulseDao
 import com.example.data.local.PulseDatabase
 import com.example.data.local.PulseNotificationEntity
 import com.example.data.local.SessionPreferences
+import com.example.data.local.TaskItemEntity
 import com.example.notifications.NephoNotificationListener
 import com.example.widget.NephoWidgetSnapshot
 import com.example.widget.NephoWidgetSnapshotBuilder
@@ -37,7 +38,9 @@ data class NativeReplyHandle(
     val frameworkRemoteInputs: Array<android.app.RemoteInput>? = null,
     val compatRemoteInput: RemoteInput? = null,
     val secondaryActionIntents: Map<String, PendingIntent> = emptyMap(),
-    val isSelfBroadcast: Boolean = false
+    val isSelfBroadcast: Boolean = false,
+    val fallbackReplyPendingIntent: PendingIntent? = null,
+    val fallbackReplyLabel: String? = null
 )
 
 class PulseRepository private constructor(
@@ -46,44 +49,79 @@ class PulseRepository private constructor(
     val sessionPreferences: SessionPreferences
 ) {
     private val actionHandleMap = ConcurrentHashMap<String, NativeReplyHandle>()
+    private val threadActionHandleMap = ConcurrentHashMap<String, NativeReplyHandle>()
     private val contentIntentMap = ConcurrentHashMap<String, PendingIntent>()
+    private val threadContentIntentMap = ConcurrentHashMap<String, PendingIntent>()
     private val retentionCutoffTicker = MutableStateFlow(computeRetentionCutoff())
 
     fun registerContentIntent(key: String, intent: PendingIntent?) {
         if (intent != null) contentIntentMap[key] = intent else contentIntentMap.remove(key)
     }
 
-    /** Opens the original conversation, never an unrelated app home screen. */
-    fun openSourceConversation(key: String): Boolean {
-        val intent = contentIntentMap[key] ?: return false
+    fun registerThreadContentIntent(threadId: String, intent: PendingIntent?) {
+        if (intent != null) threadContentIntentMap[threadId] = intent
+    }
+
+    private fun buildBalSafeActivityOptions(): Bundle? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ActivityOptions.makeBasic().apply {
+                setPendingIntentBackgroundActivityStartMode(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
+                    } else {
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    }
+                )
+            }.toBundle()
+        } else {
+            null
+        }
+
+    private fun sendPendingIntentSafely(
+        pendingIntent: PendingIntent,
+        fillInIntent: Intent? = null
+    ): Boolean {
         return try {
-            val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                ActivityOptions.makeBasic().apply {
-                    setPendingIntentBackgroundActivityStartMode(
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
-                        } else {
-                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                        }
-                    )
-                }.toBundle()
+            val options = buildBalSafeActivityOptions()
+            if (options != null) {
+                pendingIntent.send(appContext, 0, fillInIntent, null, null, null, options)
             } else {
-                null
+                pendingIntent.send(appContext, 0, fillInIntent)
             }
-            intent.send(appContext, 0, null, null, null, null, options)
             true
         } catch (e: PendingIntent.CanceledException) {
-            contentIntentMap.remove(key, intent)
-            Log.w("PulseRepository", "Source conversation action expired", e)
+            Log.w("PulseRepository", "PendingIntent expired before dispatch", e)
+            false
+        } catch (e: SecurityException) {
+            Log.w("PulseRepository", "SecurityException while dispatching PendingIntent", e)
             false
         }
+    }
+
+    /** Opens the original conversation, never an unrelated app home screen. */
+    fun openSourceConversation(key: String, threadId: String? = null): Boolean {
+        val directIntent = contentIntentMap[key]
+        if (directIntent != null) {
+            if (sendPendingIntentSafely(directIntent)) return true
+            contentIntentMap.remove(key, directIntent)
+        }
+        if (threadId != null) {
+            val threadIntent = threadContentIntentMap[threadId]
+            if (threadIntent != null) {
+                if (sendPendingIntentSafely(threadIntent)) return true
+                threadContentIntentMap.remove(threadId, threadIntent)
+            }
+        }
+        return false
     }
 
     /**
      * Opens the original conversation and clears the notification from Nepho once acted upon.
      */
     suspend fun openSourceConversationAndClear(key: String): Boolean {
-        val opened = openSourceConversation(key)
+        val existing = dao.getByKey(key)
+        val threadId = existing?.let { pulseThreadId(it.packageName, it.title) }
+        val opened = openSourceConversation(key, threadId)
         if (opened) {
             dismissNotification(key)
         }
@@ -92,6 +130,18 @@ class PulseRepository private constructor(
 
     fun registerNativeActionHandle(key: String, handle: NativeReplyHandle) {
         actionHandleMap[key] = handle
+    }
+
+    fun registerThreadActionHandle(threadId: String, handle: NativeReplyHandle) {
+        threadActionHandleMap[threadId] = handle
+    }
+
+    fun getNativeReplyActionIntent(key: String, threadId: String? = null): PendingIntent? {
+        val handle = actionHandleMap[key] ?: threadId?.let { threadActionHandleMap[it] } ?: return null
+        return handle.fallbackReplyPendingIntent
+            ?: handle.secondaryActionIntents.entries.firstOrNull { (label, _) ->
+                isNativeReplyActionLabel(label)
+            }?.value
     }
 
     fun canSendGifReply(key: String): Boolean {
@@ -192,12 +242,71 @@ class PulseRepository private constructor(
         canReply: Boolean,
         secondaryActions: List<String>,
         sourceChannel: String,
-        imageUri: String? = null
+        imageUri: String? = null,
+        conversationTurns: List<ConversationTurn> = emptyList(),
+        isSelfUpdate: Boolean = false
     ): IngestResult {
         val existing = dao.getByKey(key)
+        val recentThreadRows = dao.getRecentByThread(packageName, title)
+            .filter { row -> postTime - row.postTime <= RETENTION_WINDOW_MS }
         val parsedUrls = UrlExtractor.extractUrls(title, body)
         val urlStrings = parsedUrls.map { it.url }
         val preserveStar = existing?.isStarred == true
+        val effectiveSourceChannel = if (
+            existing != null &&
+            PriorityShieldPolicy.decodePriorityContactId(existing.sourceChannel) != null &&
+            PriorityShieldPolicy.decodePriorityContactId(sourceChannel) == null
+        ) {
+            existing.sourceChannel
+        } else {
+            sourceChannel
+        }
+
+        // Gather prior conversation turns & user replies from this key and recent rows in the same thread
+        val priorRows = buildList {
+            recentThreadRows.forEach { add(it) }
+            if (existing != null && recentThreadRows.none { it.key == existing.key }) {
+                add(existing)
+            }
+        }.sortedBy { it.postTime }
+
+        val priorReplies = priorRows.flatMap { PulseJsonCodec.decodeReplies(it.repliesJson) }
+        val priorTurns = priorRows.flatMap { row ->
+            val storedTurns = PulseJsonCodec.decodeConversationTurns(row.conversationTurnsJson)
+            val rowRepliesAsTurns = PulseJsonCodec.decodeReplies(row.repliesJson).map { reply ->
+                ConversationTurn(
+                    text = reply.text,
+                    timestamp = reply.sentAt,
+                    senderName = "",
+                    isFromUser = true
+                )
+            }
+            if (storedTurns.isNotEmpty()) {
+                storedTurns + rowRepliesAsTurns
+            } else {
+                rowRepliesAsTurns
+            }
+        }
+
+        val incomingUserReplies = conversationTurns
+            .filter { it.isFromUser }
+            .map { turn -> ReplyEntry(text = turn.text, sentAt = turn.timestamp) }
+        val mergedReplies = mergeUserReplies(priorReplies, incomingUserReplies)
+        val mergedTurns = if (conversationTurns.isNotEmpty() || priorTurns.isNotEmpty()) {
+            val effectiveIncomingTurns = conversationTurns.ifEmpty {
+                listOf(
+                    ConversationTurn(
+                        text = body,
+                        timestamp = postTime,
+                        senderName = "",
+                        isFromUser = isSelfUpdate
+                    )
+                )
+            }
+            mergeConversationTurns(priorTurns, effectiveIncomingTurns)
+        } else {
+            emptyList()
+        }
 
         val entity = PulseNotificationEntity(
             key = key,
@@ -207,17 +316,18 @@ class PulseRepository private constructor(
             title = title,
             body = body,
             postTime = postTime,
-            isRead = false,
+            isRead = if (isSelfUpdate) (existing?.isRead ?: true) else false,
             isDismissed = false,
             canReply = canReply,
             secondaryActionsJson = PulseJsonCodec.encodeStringList(secondaryActions),
-            repliesJson = existing?.repliesJson ?: "[]",
+            repliesJson = PulseJsonCodec.encodeReplies(mergedReplies),
             urlsJson = PulseJsonCodec.encodeStringList(urlStrings),
             imageUri = imageUri,
-            sourceChannel = sourceChannel,
+            sourceChannel = effectiveSourceChannel,
             isStarred = preserveStar,
             reminderAt = existing?.reminderAt,
-            reminderNote = existing?.reminderNote
+            reminderNote = existing?.reminderNote,
+            conversationTurnsJson = PulseJsonCodec.encodeConversationTurns(mergedTurns)
         )
 
         val linkEntities = parsedUrls.map { parsed ->
@@ -310,8 +420,9 @@ class PulseRepository private constructor(
         val hasGif = gifAttachment != null || gifUri != null
         if (trimmed.isEmpty() && !hasGif) return ReplyDispatchResult(false)
 
-        val existing = dao.getByKey(key) ?: return ReplyDispatchResult(false)
-        val nativeHandle = actionHandleMap[key]
+        val existing = dao.getByKey(key) ?: return ReplyDispatchResult(false, deliveredToSourceApp = false)
+        val threadId = pulseThreadId(existing.packageName, existing.title)
+        val nativeHandle = actionHandleMap[key] ?: threadActionHandleMap[threadId]
 
         if (hasGif) {
             val supportsNativeGif = canSendGifReply(key)
@@ -439,26 +550,11 @@ class PulseRepository private constructor(
         }
 
         // Standard text-only inline reply path.
-        val shouldDispatchIntent = nativeHandle?.replyPendingIntent != null &&
-            (!fromShadeReceiver || !nativeHandle.isSelfBroadcast)
-        if (shouldDispatchIntent && nativeHandle != null) {
-            try {
+        if (nativeHandle?.isSelfBroadcast == true) {
+            if (!fromShadeReceiver && nativeHandle.replyPendingIntent != null) {
                 val fillInIntent = Intent()
-                val frameworkInputs = nativeHandle.frameworkRemoteInputs
                 val compatInput = nativeHandle.compatRemoteInput
-                if (!frameworkInputs.isNullOrEmpty()) {
-                    val resultsBundle = Bundle().apply {
-                        frameworkInputs.forEach { ri ->
-                            if (trimmed.isNotEmpty()) putCharSequence(ri.resultKey, trimmed)
-                        }
-                    }
-                    android.app.RemoteInput.addResultsToIntent(
-                        frameworkInputs,
-                        fillInIntent,
-                        resultsBundle
-                    )
-                    nativeHandle.replyPendingIntent?.send(appContext, 0, fillInIntent)
-                } else if (compatInput != null) {
+                if (compatInput != null) {
                     val resultsBundle = Bundle().apply {
                         putCharSequence(compatInput.resultKey, trimmed)
                     }
@@ -467,20 +563,167 @@ class PulseRepository private constructor(
                         fillInIntent,
                         resultsBundle
                     )
-                    nativeHandle.replyPendingIntent?.send(appContext, 0, fillInIntent)
+                    sendPendingIntentSafely(nativeHandle.replyPendingIntent, fillInIntent)
                 }
-            } catch (_: PendingIntent.CanceledException) {
-                // Local intent expired; still record reply in thread
+            }
+            recordReplyAndDismiss(
+                key = key,
+                existing = existing,
+                replyText = trimmed,
+                gifPath = null
+            )
+            return ReplyDispatchResult(
+                success = true,
+                deliveredToSourceApp = true
+            )
+        }
+
+        val replyPendingIntent = nativeHandle?.replyPendingIntent
+        var deliveredDirectly = false
+        if (replyPendingIntent != null && nativeHandle != null) {
+            val fillInIntent = Intent()
+            val frameworkInputs = nativeHandle.frameworkRemoteInputs
+            val compatInput = nativeHandle.compatRemoteInput
+            val prepared = if (!frameworkInputs.isNullOrEmpty()) {
+                val targetInputs = frameworkInputs
+                    .filter { it.allowFreeFormInput }
+                    .ifEmpty { frameworkInputs.toList() }
+                    .toTypedArray()
+                val resultsBundle = Bundle().apply {
+                    targetInputs.forEach { ri ->
+                        putCharSequence(ri.resultKey, trimmed)
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    android.app.RemoteInput.setResultsSource(
+                        fillInIntent,
+                        android.app.RemoteInput.SOURCE_FREE_FORM_INPUT
+                    )
+                }
+                android.app.RemoteInput.addResultsToIntent(
+                    targetInputs,
+                    fillInIntent,
+                    resultsBundle
+                )
+                true
+            } else if (compatInput != null) {
+                val resultsBundle = Bundle().apply {
+                    putCharSequence(compatInput.resultKey, trimmed)
+                }
+                RemoteInput.addResultsToIntent(
+                    arrayOf(compatInput),
+                    fillInIntent,
+                    resultsBundle
+                )
+                true
+            } else {
+                false
+            }
+
+            if (prepared) {
+                deliveredDirectly = sendPendingIntentSafely(replyPendingIntent, fillInIntent)
+                if (!deliveredDirectly) {
+                    actionHandleMap.remove(key, nativeHandle)
+                }
             }
         }
 
-        recordReplyAndDismiss(
+        if (deliveredDirectly) {
+            recordReplyAndDismiss(
+                key = key,
+                existing = existing,
+                replyText = trimmed,
+                gifPath = null
+            )
+            return ReplyDispatchResult(
+                success = true,
+                deliveredToSourceApp = true
+            )
+        }
+
+        // Direct RemoteInput handle is unavailable or expired (e.g., process restart or Gmail
+        // activity-based Reply). Fall back cleanly to the app's native Reply action, original
+        // conversation, or a pre-filled SMS/mailto composer rather than silently dropping the reply.
+        val fallbackOpened = openReplyFallback(
             key = key,
+            threadId = threadId,
             existing = existing,
-            replyText = trimmed,
-            gifPath = null
+            nativeHandle = nativeHandle,
+            draftText = trimmed
         )
-        return ReplyDispatchResult(success = true)
+        if (fallbackOpened) {
+            markAsRead(key)
+        }
+        return ReplyDispatchResult(
+            success = fallbackOpened,
+            deliveredToSourceApp = false,
+            fallbackOpened = fallbackOpened
+        )
+    }
+
+    private fun openReplyFallback(
+        key: String,
+        threadId: String,
+        existing: PulseNotificationEntity,
+        nativeHandle: NativeReplyHandle?,
+        draftText: String
+    ): Boolean {
+        val nativeReplyIntent = nativeHandle?.fallbackReplyPendingIntent
+            ?: nativeHandle?.secondaryActionIntents?.entries?.firstOrNull { (label, _) ->
+                isNativeReplyActionLabel(label)
+            }?.value
+        if (nativeReplyIntent != null && sendPendingIntentSafely(nativeReplyIntent)) {
+            return true
+        }
+        if (openSourceConversation(key, threadId)) {
+            return true
+        }
+        return launchPrefilledComposerFallback(existing, draftText)
+    }
+
+    private fun launchPrefilledComposerFallback(
+        existing: PulseNotificationEntity,
+        draftText: String
+    ): Boolean {
+        val pkg = existing.packageName
+        val intent = when {
+            pkg in PriorityShieldPolicy.MESSAGING_PACKAGES -> {
+                val phoneDigits = PriorityShieldPolicy.normalizePhoneDigits(existing.title)
+                if (phoneDigits.length >= 7) {
+                    Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$phoneDigits")).apply {
+                        putExtra("sms_body", draftText)
+                        setPackage(pkg)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                } else {
+                    null
+                }
+            }
+            pkg in PriorityShieldPolicy.GMAIL_PACKAGES -> {
+                val emailRegex = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
+                val targetEmail = emailRegex.find(existing.title)?.value
+                    ?: emailRegex.find(existing.body)?.value
+                if (targetEmail != null) {
+                    Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$targetEmail")).apply {
+                        putExtra(Intent.EXTRA_TEXT, draftText)
+                        setPackage(pkg)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                } else {
+                    null
+                }
+            }
+            else -> null
+        } ?: return false
+
+        return try {
+            appContext.startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     private suspend fun recordReplyAndDismiss(
@@ -489,15 +732,45 @@ class PulseRepository private constructor(
         replyText: String,
         gifPath: String?
     ) {
-        val currentReplies = PulseJsonCodec.decodeReplies(existing.repliesJson).toMutableList()
-        currentReplies.add(
-            ReplyEntry(
-                text = replyText,
-                sentAt = System.currentTimeMillis(),
-                gifPath = gifPath
+        val now = System.currentTimeMillis()
+        val currentReplies = PulseJsonCodec.decodeReplies(existing.repliesJson)
+        val updatedReplies = mergeUserReplies(
+            existing = currentReplies,
+            incomingFromApp = listOf(
+                ReplyEntry(
+                    text = replyText,
+                    sentAt = now,
+                    gifPath = gifPath
+                )
             )
         )
-        dao.updateReplies(key, PulseJsonCodec.encodeReplies(currentReplies))
+        val existingTurns = PulseJsonCodec.decodeConversationTurns(existing.conversationTurnsJson)
+        val baseTurns = existingTurns.ifEmpty {
+            listOf(
+                ConversationTurn(
+                    text = existing.body,
+                    timestamp = existing.postTime,
+                    senderName = "",
+                    isFromUser = false
+                )
+            )
+        }
+        val updatedTurns = mergeConversationTurns(
+            existing = baseTurns,
+            incoming = listOf(
+                ConversationTurn(
+                    text = replyText,
+                    timestamp = now,
+                    senderName = "",
+                    isFromUser = true
+                )
+            )
+        )
+        dao.updateRepliesAndTurns(
+            key = key,
+            repliesJson = PulseJsonCodec.encodeReplies(updatedReplies),
+            conversationTurnsJson = PulseJsonCodec.encodeConversationTurns(updatedTurns)
+        )
         // Responding completes the alert: clear it from the feed and the shade
         dismissNotification(key)
     }
@@ -590,23 +863,34 @@ class PulseRepository private constructor(
         key: String,
         actionLabel: String,
         fromShadeReceiver: Boolean = false
-    ) {
-        val handle = actionHandleMap[key]
+    ): Boolean {
+        val existing = dao.getByKey(key)
+        val threadId = existing?.let { pulseThreadId(it.packageName, it.title) }
+        val handle = actionHandleMap[key] ?: threadId?.let { threadActionHandleMap[it] }
         val shouldDispatchIntent = handle != null && (!fromShadeReceiver || !handle.isSelfBroadcast)
+        val isReplyAction = isNativeReplyActionLabel(actionLabel)
         val pendingIntent = if (shouldDispatchIntent) {
             handle?.secondaryActionIntents?.get(actionLabel)
+                ?: if (isReplyAction) handle?.fallbackReplyPendingIntent else null
         } else {
             null
         }
+        var dispatched = false
         if (pendingIntent != null) {
-            try {
-                pendingIntent.send()
-            } catch (_: PendingIntent.CanceledException) {
-                // Ignore if cancelled
-            }
+            dispatched = sendPendingIntentSafely(pendingIntent)
         }
-        // Acting on an alert completes it: clear it from the feed and the shade
+        if (isReplyAction) {
+            if (!dispatched) {
+                dispatched = openSourceConversation(key, threadId)
+            }
+            if (dispatched) {
+                markAsRead(key)
+            }
+            return dispatched
+        }
+        // Acting on a non-reply alert action (Mark Read, Archive, Delete) completes it
         dismissNotification(key)
+        return dispatched
     }
 
     /**
@@ -625,13 +909,66 @@ class PulseRepository private constructor(
     suspend fun resetSession(): Long {
         NotificationManagerCompat.from(appContext).cancelAll()
         actionHandleMap.clear()
+        threadActionHandleMap.clear()
         contentIntentMap.clear()
+        threadContentIntentMap.clear()
         dao.clearUnstarredSessionData()
         NotificationImageStore.purgeOrphans(appContext, dao.getAllImageUris().toSet())
         val now = sessionPreferences.resetSessionOpenedAt()
         retentionCutoffTicker.value = now - RETENTION_WINDOW_MS
         NephoWidgetUpdater.requestUpdate(appContext)
         return now
+    }
+
+    fun observeTasks(): Flow<List<TaskItemEntity>> = dao.observeTasks()
+
+    suspend fun addTask(text: String): Boolean {
+        val clean = text.trim()
+        if (clean.isEmpty()) return false
+        val nextTopOrder = (dao.getMinOpenTaskSortOrder() ?: 0) - 1
+        dao.insertTask(
+            TaskItemEntity(
+                text = clean,
+                isCompleted = false,
+                createdAt = System.currentTimeMillis(),
+                completedAt = null,
+                sortOrder = nextTopOrder
+            )
+        )
+        return true
+    }
+
+    suspend fun setTaskCompleted(id: Long, completed: Boolean) {
+        val nextGroupOrder = (dao.getMaxTaskSortOrder(completed) ?: -1) + 1
+        dao.setTaskCompleted(
+            id = id,
+            completed = completed,
+            completedAt = if (completed) System.currentTimeMillis() else null,
+            sortOrder = nextGroupOrder
+        )
+    }
+
+    suspend fun reorderTasks(orderedTaskIds: List<Long>) {
+        if (orderedTaskIds.isEmpty()) return
+        dao.updateTasksSortOrder(orderedTaskIds)
+    }
+
+    suspend fun deleteTask(id: Long) {
+        dao.deleteTaskById(id)
+    }
+
+    suspend fun clearCompletedTasks(): List<TaskItemEntity> {
+        val completed = dao.getCompletedTasks()
+        if (completed.isNotEmpty()) {
+            dao.deleteCompletedTasks()
+        }
+        return completed
+    }
+
+    suspend fun restoreTasks(tasks: List<TaskItemEntity>) {
+        if (tasks.isNotEmpty()) {
+            dao.insertTasks(tasks)
+        }
     }
 
     private fun computeRetentionCutoff(): Long =
@@ -676,7 +1013,9 @@ enum class GifDeliveryMode {
 data class ReplyDispatchResult(
     val success: Boolean,
     val deliveryMode: GifDeliveryMode? = null,
-    val usedChooserFallback: Boolean = false
+    val usedChooserFallback: Boolean = false,
+    val deliveredToSourceApp: Boolean = success,
+    val fallbackOpened: Boolean = false
 )
 
 data class IngestResult(
@@ -732,7 +1071,8 @@ private fun PulseNotificationEntity.toDomain(): PulseNotificationItem =
         sourceChannel = sourceChannel,
         isStarred = isStarred,
         reminderAt = reminderAt,
-        reminderNote = reminderNote
+        reminderNote = reminderNote,
+        conversationTurns = PulseJsonCodec.decodeConversationTurns(conversationTurnsJson)
     )
 
 private fun ExtractedLinkEntity.toDomain(): ExtractedLinkItem =

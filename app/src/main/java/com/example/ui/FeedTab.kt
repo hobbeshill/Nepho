@@ -1,5 +1,13 @@
 package com.example.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,6 +38,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.AlarmAdd
 import androidx.compose.material.icons.outlined.DeleteSweep
@@ -66,6 +75,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -79,6 +89,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.PriorityShieldPolicy
+import com.example.data.PriorityShieldPrefs
 import com.example.data.PulseNotificationItem
 import com.example.data.SupportedApp
 import com.example.ui.theme.AmberSignal
@@ -127,14 +139,12 @@ fun FeedTab(
     selectedAppFilter: SupportedApp?,
     unreadOnly: Boolean,
     hasLinksOnly: Boolean,
-    starredOnly: Boolean,
     bannerDismissed: Boolean,
     hasNotificationPermission: Boolean,
     isNotificationAccessGranted: Boolean,
     onSelectAppFilter: (SupportedApp?) -> Unit,
     onToggleUnreadOnly: () -> Unit,
     onToggleHasLinksOnly: () -> Unit,
-    onToggleStarredOnly: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onOpenNotificationAccessSettings: () -> Unit,
     onOpenShadePreferences: () -> Unit,
@@ -150,9 +160,14 @@ fun FeedTab(
     onClearGroup: (packageName: String, appLabel: String) -> Unit,
     onOpenReminderDialog: (PulseNotificationItem) -> Unit,
     onDismissItem: (String) -> Unit,
-    onOpenVaultTab: () -> Unit,
+    onOpenUrl: (String) -> Unit = {},
     modifier: Modifier = Modifier,
-    initialFiltersExpanded: Boolean = true
+    initialFiltersExpanded: Boolean = true,
+    priorityShieldPrefs: PriorityShieldPrefs = PriorityShieldPrefs(enabled = false),
+    heldWaitingCount: Int = 0,
+    isPullingMessages: Boolean = false,
+    onPullMessages: () -> Unit = {},
+    onOpenPriorityDialog: () -> Unit = {}
 ) {
     val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val collapsedGroups = remember { mutableStateMapOf<String, Boolean>() }
@@ -170,7 +185,6 @@ fun FeedTab(
             selectedAppFilter = selectedAppFilter,
             unreadOnly = unreadOnly,
             hasLinksOnly = hasLinksOnly,
-            starredOnly = starredOnly,
             bannerDismissed = bannerDismissed,
             hasNotificationPermission = hasNotificationPermission,
             isNotificationAccessGranted = isNotificationAccessGranted,
@@ -179,7 +193,6 @@ fun FeedTab(
             onSelectAppFilter = onSelectAppFilter,
             onToggleUnreadOnly = onToggleUnreadOnly,
             onToggleHasLinksOnly = onToggleHasLinksOnly,
-            onToggleStarredOnly = onToggleStarredOnly,
             onRequestNotificationPermission = onRequestNotificationPermission,
             onOpenNotificationAccessSettings = onOpenNotificationAccessSettings,
             onOpenShadePreferences = onOpenShadePreferences,
@@ -195,15 +208,19 @@ fun FeedTab(
             onClearGroup = onClearGroup,
             onOpenReminderDialog = onOpenReminderDialog,
             onDismissItem = onDismissItem,
-            onOpenVaultTab = onOpenVaultTab,
+            onOpenUrl = onOpenUrl,
             filtersExpanded = filtersExpanded,
             onToggleFiltersExpanded = { filtersExpanded = !filtersExpanded },
             onClearAllFilters = {
                 if (selectedAppFilter != null) onSelectAppFilter(null)
                 if (unreadOnly) onToggleUnreadOnly()
                 if (hasLinksOnly) onToggleHasLinksOnly()
-                if (starredOnly) onToggleStarredOnly()
-            }
+            },
+            priorityShieldPrefs = priorityShieldPrefs,
+            heldWaitingCount = heldWaitingCount,
+            isPullingMessages = isPullingMessages,
+            onPullMessages = onPullMessages,
+            onOpenPriorityDialog = onOpenPriorityDialog
         )
     }
 }
@@ -213,7 +230,6 @@ fun LazyListScope.feedSectionItems(
     selectedAppFilter: SupportedApp?,
     unreadOnly: Boolean,
     hasLinksOnly: Boolean,
-    starredOnly: Boolean,
     bannerDismissed: Boolean,
     hasNotificationPermission: Boolean,
     isNotificationAccessGranted: Boolean,
@@ -222,7 +238,6 @@ fun LazyListScope.feedSectionItems(
     onSelectAppFilter: (SupportedApp?) -> Unit,
     onToggleUnreadOnly: () -> Unit,
     onToggleHasLinksOnly: () -> Unit,
-    onToggleStarredOnly: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onOpenNotificationAccessSettings: () -> Unit,
     onOpenShadePreferences: () -> Unit,
@@ -238,11 +253,16 @@ fun LazyListScope.feedSectionItems(
     onClearGroup: (packageName: String, appLabel: String) -> Unit,
     onOpenReminderDialog: (PulseNotificationItem) -> Unit,
     onDismissItem: (String) -> Unit,
-    onOpenVaultTab: () -> Unit,
+    onOpenUrl: (String) -> Unit = {},
     filtersExpanded: Boolean = true,
     onToggleFiltersExpanded: () -> Unit = {},
     onClearAllFilters: () -> Unit = {},
-    showSoothingQuotesWhenEmpty: Boolean = true
+    showSoothingQuotesWhenEmpty: Boolean = true,
+    priorityShieldPrefs: PriorityShieldPrefs = PriorityShieldPrefs(enabled = false),
+    heldWaitingCount: Int = 0,
+    isPullingMessages: Boolean = false,
+    onPullMessages: () -> Unit = {},
+    onOpenPriorityDialog: () -> Unit = {}
 ) {
         if (!isNotificationAccessGranted || !bannerDismissed) {
             item(key = "onboarding_banner") {
@@ -254,198 +274,6 @@ fun LazyListScope.feedSectionItems(
                     onEnableLocalAlerts = onRequestNotificationPermission,
                     onDismiss = onDismissBanner
                 )
-            }
-        }
-
-        item(key = "search_and_filters") {
-            val palette = LocalNephoPalette.current
-            val hasActiveFilters = selectedAppFilter != null || unreadOnly || hasLinksOnly || starredOnly
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val pillShape = RoundedCornerShape(12.dp)
-                    Surface(
-                        shape = pillShape,
-                        color = if (filtersExpanded || hasActiveFilters) palette.accentContainer else palette.surface,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(pillShape)
-                            .calmingLitBorder(
-                                accentColor = if (hasActiveFilters) palette.calmBlue else palette.accent,
-                                cornerRadius = 12.dp,
-                                strokeWidth = 1.dp,
-                                intensity = CalmBorderIntensity.SUBTLE
-                            )
-                            .clickable(onClick = onToggleFiltersExpanded)
-                            .testTag("feed_filter_toggle_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Tune,
-                                contentDescription = null,
-                                tint = if (filtersExpanded || hasActiveFilters) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.calm_filter_button),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (filtersExpanded || hasActiveFilters) palette.accent else MaterialTheme.colorScheme.onSurface
-                            )
-                            Icon(
-                                imageVector = if (filtersExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-
-                    if (hasActiveFilters) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = palette.surface,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(10.dp))
-                                .calmingLitBorder(
-                                    accentColor = palette.accent,
-                                    cornerRadius = 10.dp,
-                                    strokeWidth = 1.dp,
-                                    intensity = CalmBorderIntensity.SUBTLE
-                                )
-                                .clickable(onClick = onClearAllFilters)
-                                .testTag("feed_filter_clear_button")
-                        ) {
-                            Text(
-                                text = stringResource(R.string.calm_filter_clear),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = palette.accent,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
-                }
-
-                if (filtersExpanded) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FilterChip(
-                        selected = selectedAppFilter == null,
-                        onClick = { onSelectAppFilter(null) },
-                        label = { Text(stringResource(R.string.filter_all_apps)) },
-                        modifier = Modifier.testTag("filter_chip_all"),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = CyanPulseContainer,
-                            selectedLabelColor = CyanPulse
-                        )
-                    )
-
-                    SupportedApp.filterableApps.forEach { app ->
-                        val isSelected = selectedAppFilter == app
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { onSelectAppFilter(app) },
-                            label = { Text(app.displayName) },
-                            leadingIcon = {
-                                SupportedAppIcon(
-                                    app = app,
-                                    size = 18.dp
-                                )
-                            },
-                            modifier = Modifier.testTag("filter_chip_${app.name.lowercase()}"),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = app.accentColor.copy(alpha = 0.20f),
-                                selectedLabelColor = app.accentColor
-                            )
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = unreadOnly,
-                        onClick = onToggleUnreadOnly,
-                        label = { Text(stringResource(R.string.filter_unread_only)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Outlined.MarkEmailUnread,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        modifier = Modifier.testTag("toggle_unread_only")
-                    )
-
-                    FilterChip(
-                        selected = hasLinksOnly,
-                        onClick = onToggleHasLinksOnly,
-                        label = { Text(stringResource(R.string.filter_has_links)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.Link,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        modifier = Modifier.testTag("toggle_has_links")
-                    )
-
-                    FilterChip(
-                        selected = starredOnly,
-                        onClick = onToggleStarredOnly,
-                        label = { Text(stringResource(R.string.filter_starred_only)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (starredOnly) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                                contentDescription = null,
-                                tint = AmberSignal,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        modifier = Modifier.testTag("toggle_starred_only"),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = AmberSignalContainer,
-                            selectedLabelColor = AmberSignal
-                        )
-                    )
-                }
-                }
-            }
-        }
-
-        if (selectedAppFilter != null) {
-            item(key = "selected_app_link") {
-                OutlinedButton(
-                    onClick = { onOpenSelectedApp(selectedAppFilter) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("selected_app_link")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.action_open_app, selectedAppFilter.displayName))
-                }
             }
         }
 
@@ -480,6 +308,7 @@ fun LazyListScope.feedSectionItems(
                         SwipeableNotificationCard(
                             item = item,
                             timeText = timeFormatter.format(Date(item.postTime)),
+                            isPriority = PriorityShieldPolicy.isPriorityItem(item, priorityShieldPrefs),
                             onOpenThread = { onOpenThread(item) },
                             onOpenApp = { onOpenApp(item) },
                             onToggleStar = { onToggleStar(item.key) },
@@ -488,15 +317,15 @@ fun LazyListScope.feedSectionItems(
                             onSwipeStarBlocked = onSwipeStarBlocked,
                             onOpenReminderDialog = { onOpenReminderDialog(item) },
                             onDismiss = { onDismissItem(item.key) },
-                            onOpenVaultTab = onOpenVaultTab,
+                            onOpenUrl = onOpenUrl,
                             modifier = Modifier.animateItem()
                         )
                     }
                 }
             }
-        } else if (selectedAppFilter == null && !unreadOnly && !hasLinksOnly && !starredOnly && isNotificationAccessGranted && showSoothingQuotesWhenEmpty) {
+        } else if (selectedAppFilter == null && !unreadOnly && !hasLinksOnly && isNotificationAccessGranted && showSoothingQuotesWhenEmpty) {
             item(key = "empty_inbox_soothing_quote") {
-                SoothingQuotesCard()
+                SoothingQuotesCard(modifier = Modifier.animateItem())
             }
         }
 }
@@ -666,7 +495,7 @@ private fun OnboardingIntakeBanner(
 }
 
 @Composable
-private fun AppGroupHeader(
+internal fun AppGroupHeader(
     representative: PulseNotificationItem,
     totalCount: Int,
     unreadCount: Int,
@@ -808,9 +637,10 @@ private fun AppGroupHeader(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SwipeableNotificationCard(
+internal fun SwipeableNotificationCard(
     item: PulseNotificationItem,
     timeText: String,
+    isPriority: Boolean = false,
     onOpenThread: () -> Unit,
     onOpenApp: () -> Unit,
     onToggleStar: () -> Unit,
@@ -819,7 +649,7 @@ private fun SwipeableNotificationCard(
     onSwipeStarBlocked: () -> Unit,
     onOpenReminderDialog: () -> Unit,
     onDismiss: () -> Unit,
-    onOpenVaultTab: () -> Unit,
+    onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
@@ -934,12 +764,13 @@ private fun SwipeableNotificationCard(
         NotificationFeedCard(
             item = item,
             timeText = timeText,
+            isPriority = isPriority,
             onOpenThread = onOpenThread,
             onOpenApp = onOpenApp,
             onToggleStar = onToggleStar,
             onOpenReminderDialog = onOpenReminderDialog,
             onDismiss = onDismiss,
-            onOpenVaultTab = onOpenVaultTab
+            onOpenUrl = onOpenUrl
         )
     }
 }
@@ -948,12 +779,13 @@ private fun SwipeableNotificationCard(
 private fun NotificationFeedCard(
     item: PulseNotificationItem,
     timeText: String,
+    isPriority: Boolean = false,
     onOpenThread: () -> Unit,
     onOpenApp: () -> Unit,
     onToggleStar: () -> Unit,
     onOpenReminderDialog: () -> Unit,
     onDismiss: () -> Unit,
-    onOpenVaultTab: () -> Unit
+    onOpenUrl: (String) -> Unit
 ) {
     val app = item.supportedApp
     val palette = LocalNephoPalette.current
@@ -1023,6 +855,31 @@ private fun NotificationFeedCard(
                                         .clip(CircleShape)
                                         .background(appBorderColor)
                                 )
+                            }
+                            if (isPriority) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = palette.emerald.copy(alpha = 0.16f),
+                                    modifier = Modifier.testTag("card_priority_badge_${item.key}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Shield,
+                                            contentDescription = null,
+                                            tint = palette.emerald,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.priority_badge_label),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = palette.emerald
+                                        )
+                                    }
+                                }
                             }
                         }
                         Text(
@@ -1173,12 +1030,20 @@ private fun NotificationFeedCard(
                 }
 
                 if (item.urls.isNotEmpty()) {
+                    val primaryUrl = item.urls.first()
+                    val host = extractDisplayHost(primaryUrl)
                     AssistChip(
-                        onClick = onOpenVaultTab,
+                        onClick = { onOpenUrl(primaryUrl) },
                         label = {
                             Text(
-                                text = "${item.urls.size} extracted link${if (item.urls.size > 1) "s" else ""} in Vault",
-                                style = MaterialTheme.typography.labelMedium
+                                text = if (item.urls.size == 1) {
+                                    stringResource(R.string.card_open_link_single, host)
+                                } else {
+                                    stringResource(R.string.card_open_links_count, item.urls.size - 1)
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         },
                         leadingIcon = {
@@ -1198,24 +1063,58 @@ private fun NotificationFeedCard(
                 }
 
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Reply,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Text(
-                        text = if (item.replies.isNotEmpty()) {
-                            stringResource(R.string.card_thread_hint_with_replies, item.replies.size)
-                        } else {
-                            stringResource(R.string.card_thread_hint)
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Reply,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = if (item.replies.isNotEmpty()) {
+                                stringResource(R.string.card_thread_hint_with_replies, item.replies.size)
+                            } else {
+                                stringResource(R.string.card_thread_hint)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (item.hasAnyReplyAction) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = palette.accent.copy(alpha = 0.14f),
+                            modifier = Modifier.testTag("card_reply_cue_${item.key}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Reply,
+                                    contentDescription = null,
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.card_reply_cue),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                    color = palette.accent
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

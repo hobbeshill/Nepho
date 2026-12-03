@@ -117,13 +117,17 @@ internal fun isBottomEdgeSwipeUp(
 /**
  * Detects an upward swipe anywhere on the target bar/handle (including over clickable children
  * such as pinned dock shortcuts) without breaking normal taps.
+ * [onDragProgress] emits continuous 0f..1f upward pull progress so the bar can illuminate
+ * gently as the user pulls up toward the alphabetical app drawer.
  */
 fun Modifier.swipeUpGestureOverlay(
     onSwipeUp: () -> Unit,
-    swipeThreshold: Dp = 44.dp
+    swipeThreshold: Dp = 44.dp,
+    onDragProgress: (Float) -> Unit = {}
 ): Modifier = composed {
     val swipeThresholdPx = with(LocalDensity.current) { swipeThreshold.toPx() }
     val currentOnSwipeUp = rememberUpdatedState(onSwipeUp)
+    val currentOnDragProgress = rememberUpdatedState(onDragProgress)
 
     this.pointerInput(swipeThresholdPx) {
         val touchSlop = viewConfiguration.touchSlop
@@ -138,32 +142,40 @@ fun Modifier.swipeUpGestureOverlay(
             var triggered = false
             var claimedSwipe = false
 
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                if (!change.pressed) {
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                    if (!change.pressed) {
+                        if (claimedSwipe) {
+                            change.consume()
+                        }
+                        break
+                    }
+
+                    val delta = change.positionChange()
+                    totalDx += delta.x
+                    totalDy += delta.y
+
+                    if (!claimedSwipe && totalDy < -touchSlop && abs(totalDy) >= abs(totalDx) * 1.5f) {
+                        claimedSwipe = true
+                    }
                     if (claimedSwipe) {
                         change.consume()
+                        if (swipeThresholdPx > 0f) {
+                            currentOnDragProgress.value((-totalDy / swipeThresholdPx).coerceIn(0f, 1f))
+                        }
                     }
-                    break
+                    if (!triggered && isUpwardSwipe(totalDx, totalDy, swipeThresholdPx)) {
+                        triggered = true
+                        claimedSwipe = true
+                        change.consume()
+                        currentOnDragProgress.value(0f)
+                        currentOnSwipeUp.value()
+                    }
                 }
-
-                val delta = change.positionChange()
-                totalDx += delta.x
-                totalDy += delta.y
-
-                if (!claimedSwipe && totalDy < -touchSlop && abs(totalDy) >= abs(totalDx) * 1.5f) {
-                    claimedSwipe = true
-                }
-                if (claimedSwipe) {
-                    change.consume()
-                }
-                if (!triggered && isUpwardSwipe(totalDx, totalDy, swipeThresholdPx)) {
-                    triggered = true
-                    claimedSwipe = true
-                    change.consume()
-                    currentOnSwipeUp.value()
-                }
+            } finally {
+                currentOnDragProgress.value(0f)
             }
         }
     }

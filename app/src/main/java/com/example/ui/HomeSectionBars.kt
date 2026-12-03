@@ -1,13 +1,6 @@
 package com.example.ui
 
 import android.text.format.DateFormat
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,6 +25,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -117,12 +112,11 @@ data class CalmBlueLightingState(
 @Composable
 fun rememberCalmBlueLightingState(active: Boolean): CalmBlueLightingState {
     val palette = LocalNephoPalette.current
-    val sharedPhase = LocalCalmLightingPhase.current
     if (!active) {
         return CalmBlueLightingState(
             active = false,
-            breath = sharedPhase.breath,
-            sweepPhase = -0.35f + sharedPhase.sweep * 1.70f,
+            breath = 0.55f,
+            sweepPhase = 0.08f,
             headingColor = MaterialTheme.colorScheme.onSurface,
             borderColor = palette.border,
             containerColor = palette.surface,
@@ -130,30 +124,27 @@ fun rememberCalmBlueLightingState(active: Boolean): CalmBlueLightingState {
         )
     }
 
-    val breath = sharedPhase.breath
-    val sweepPhase = -0.35f + sharedPhase.sweep * 1.70f
-
-    val headingColor = lerp(palette.calmBlue, palette.calmBlueBright, breath)
+    val headingColor = lerp(palette.calmBlue, palette.calmBlueBright, 0.55f)
     val borderColor = lerp(
         palette.calmBlue.copy(alpha = 0.28f),
         palette.calmBlueBright.copy(alpha = 0.62f),
-        breath
+        0.55f
     )
     val containerColor = lerp(
         palette.surface,
         palette.calmBlueSurface,
-        0.45f + breath * 0.40f
+        0.55f
     )
     val textShadow = Shadow(
-        color = palette.calmBlue.copy(alpha = 0.24f + breath * 0.30f),
+        color = palette.calmBlue.copy(alpha = 0.36f),
         offset = Offset.Zero,
-        blurRadius = 10f + breath * 8f
+        blurRadius = 14f
     )
 
     return CalmBlueLightingState(
         active = true,
-        breath = breath,
-        sweepPhase = sweepPhase,
+        breath = 0.55f,
+        sweepPhase = 0.08f,
         headingColor = headingColor,
         borderColor = borderColor,
         containerColor = containerColor,
@@ -164,26 +155,30 @@ fun rememberCalmBlueLightingState(active: Boolean): CalmBlueLightingState {
 fun Modifier.calmBlueLightingBackdrop(
     lighting: CalmBlueLightingState,
     palette: NephoPalette
-): Modifier {
-    if (!lighting.active) return this
-    return this.drawBehind {
+): Modifier = composed {
+    if (!lighting.active) return@composed this
+    val sharedPhase = LocalCalmLightingPhase.current
+    this.drawBehind {
         if (size.width <= 0f || size.height <= 0f) return@drawBehind
+        val breath = sharedPhase.breath.coerceIn(0f, 1f)
+        val sweepPhase = -0.35f + sharedPhase.sweep.coerceIn(0f, 1f) * 1.70f
+        val scale = sharedPhase.glowScale.coerceIn(0.55f, 1.5f)
         // Soft ambient breathing wash
         drawRect(
-            color = palette.calmBlueDeep.copy(alpha = 0.12f + lighting.breath * 0.16f)
+            color = palette.calmBlueDeep.copy(alpha = ((0.14f + breath * 0.18f) * scale).coerceIn(0f, 0.42f))
         )
         // Slow drifting calming blue light wave
-        val centerX = lighting.sweepPhase * size.width
-        val halfBand = size.width * 0.42f
+        val centerX = sweepPhase * size.width
+        val halfBand = size.width * 0.44f
         val startX = centerX - halfBand
         val endX = centerX + halfBand
         drawRect(
             brush = Brush.horizontalGradient(
                 colorStops = arrayOf(
                     0.0f to Color.Transparent,
-                    0.35f to palette.calmBlue.copy(alpha = 0.10f + lighting.breath * 0.08f),
-                    0.50f to palette.calmBlueBright.copy(alpha = 0.16f + lighting.breath * 0.10f),
-                    0.65f to palette.calmBlue.copy(alpha = 0.10f + lighting.breath * 0.08f),
+                    0.35f to palette.calmBlue.copy(alpha = ((0.12f + breath * 0.09f) * scale).coerceIn(0f, 0.32f)),
+                    0.50f to palette.calmBlueBright.copy(alpha = ((0.20f + breath * 0.12f) * scale).coerceIn(0f, 0.44f)),
+                    0.65f to palette.calmBlue.copy(alpha = ((0.12f + breath * 0.09f) * scale).coerceIn(0f, 0.32f)),
                     1.0f to Color.Transparent
                 ),
                 startX = startX,
@@ -193,8 +188,78 @@ fun Modifier.calmBlueLightingBackdrop(
     }
 }
 
+/**
+ * Pure helper determining whether the calm Priority waiting animation should be active
+ * on the Inbox button. Driven strictly by unread Priority count (never by Quiet items).
+ */
+internal fun isPriorityInboxWaitingAnimationActive(unreadPriorityCount: Int): Boolean =
+    unreadPriorityCount > 0
+
+/**
+ * Noticeable yet deeply serene breathing emerald aura with a slow sweeping emerald-mint
+ * light wave across the Inbox button whenever an unread Priority message is waiting.
+ * Powered by [LocalCalmLightingPhase] so it stays smooth on real devices at any animator scale.
+ */
+fun Modifier.priorityEmeraldWaveBackdrop(
+    active: Boolean,
+    palette: NephoPalette
+): Modifier = composed {
+    if (!active) return@composed this
+    val sharedPhase = LocalCalmLightingPhase.current
+    this.drawBehind {
+        if (size.width <= 0f || size.height <= 0f) return@drawBehind
+        val breath = sharedPhase.breath.coerceIn(0f, 1f)
+        val sweepNorm = sharedPhase.sweep.coerceIn(0f, 1f)
+        val scale = sharedPhase.glowScale.coerceIn(0.60f, 1.50f)
+
+        val mintHighlight = lerp(palette.emerald, palette.calmBlueBright, 0.34f)
+
+        // 1. Soft rhythmic breathing emerald ambient wash across the whole button
+        drawRect(
+            color = palette.emerald.copy(
+                alpha = ((0.11f + breath * 0.16f) * scale).coerceIn(0f, 0.36f)
+            )
+        )
+
+        // 2. Gentle warm-emerald radial bloom anchored behind the Inbox icon on the left
+        val iconCenter = Offset(x = 24.dp.toPx().coerceAtMost(size.width * 0.25f), y = size.height * 0.5f)
+        val bloomRadius = (size.height * (1.25f + 0.35f * breath)).coerceAtLeast(36f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to mintHighlight.copy(alpha = ((0.28f + breath * 0.18f) * scale).coerceIn(0f, 0.52f)),
+                    0.55f to palette.emerald.copy(alpha = ((0.12f + breath * 0.08f) * scale).coerceIn(0f, 0.28f)),
+                    1.0f to Color.Transparent
+                ),
+                center = iconCenter,
+                radius = bloomRadius
+            ),
+            radius = bloomRadius,
+            center = iconCenter
+        )
+
+        // 3. Slow sweeping luminous emerald-mint light wave gliding left-to-right
+        val sweepPos = -0.35f + sweepNorm * 1.70f
+        val centerX = sweepPos * size.width
+        val halfBand = size.width * 0.42f
+        drawRect(
+            brush = Brush.horizontalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.Transparent,
+                    0.28f to palette.emerald.copy(alpha = ((0.12f + breath * 0.10f) * scale).coerceIn(0f, 0.32f)),
+                    0.50f to mintHighlight.copy(alpha = ((0.28f + breath * 0.16f) * scale).coerceIn(0f, 0.54f)),
+                    0.72f to palette.emerald.copy(alpha = ((0.12f + breath * 0.10f) * scale).coerceIn(0f, 0.32f)),
+                    1.0f to Color.Transparent
+                ),
+                startX = centerX - halfBand,
+                endX = centerX + halfBand
+            )
+        )
+    }
+}
+
 @Composable
-private fun MinimizedSectionContainer(
+internal fun MinimizedSectionContainer(
     icon: ImageVector,
     testTag: String,
     onExpand: () -> Unit,
@@ -204,7 +269,9 @@ private fun MinimizedSectionContainer(
     containerColor: Color? = null,
     borderAccentColor: Color? = null,
     borderIntensity: CalmBorderIntensity = CalmBorderIntensity.AMBIENT,
-    backdropModifier: Modifier = Modifier
+    borderExtraGlowBoost: Float = 0f,
+    backdropModifier: Modifier = Modifier,
+    leadingIconContent: (@Composable () -> Unit)? = null
 ) {
     val palette = LocalNephoPalette.current
     val resolvedAccent = borderAccentColor ?: palette.accent
@@ -219,8 +286,9 @@ private fun MinimizedSectionContainer(
             .calmingLitBorder(
                 accentColor = resolvedAccent,
                 cornerRadius = 16.dp,
-                strokeWidth = if (borderIntensity == CalmBorderIntensity.ACTIVE) 1.4.dp else 1.1.dp,
-                intensity = borderIntensity
+                strokeWidth = if (borderIntensity == CalmBorderIntensity.ACTIVE) 1.55.dp else 1.1.dp,
+                intensity = borderIntensity,
+                extraGlowBoost = borderExtraGlowBoost
             )
             .clickable(onClick = onExpand)
             .testTag(testTag)
@@ -233,12 +301,16 @@ private fun MinimizedSectionContainer(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint ?: palette.accent,
-                modifier = Modifier.size(18.dp)
-            )
+            if (leadingIconContent != null) {
+                leadingIconContent()
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint ?: palette.accent,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
             Box(modifier = Modifier.weight(1f)) {
                 content()
             }
@@ -425,24 +497,83 @@ fun MinimizedCalendarBar(
 @Composable
 fun MinimizedInboxBar(
     unreadCount: Int,
-    linksCount: Int,
+    starredCount: Int = 0,
     onExpand: () -> Unit,
-    totalInboxCount: Int = unreadCount
+    totalInboxCount: Int = unreadCount,
+    priorityShieldActive: Boolean = false
 ) {
     val calmPrefs = LocalCalmVisualPrefs.current
     val palette = LocalNephoPalette.current
-    val hasInboxItems = totalInboxCount > 0 || unreadCount > 0
-    val lighting = rememberCalmBlueLightingState(active = hasInboxItems)
+    val sharedPhase = LocalCalmLightingPhase.current
+    val hasPriorityWaiting = isPriorityInboxWaitingAnimationActive(unreadCount)
+    val hasReviewedItems = !hasPriorityWaiting && totalInboxCount > 0
+    val lighting = rememberCalmBlueLightingState(active = hasReviewedItems)
+
+    val emeraldHeading = lerp(palette.emerald, palette.calmBlueBright, 0.24f)
+    val emeraldShadow = Shadow(
+        color = palette.emerald.copy(alpha = 0.45f),
+        offset = Offset.Zero,
+        blurRadius = 16f
+    )
+    val priorityContainer = lerp(palette.surface, palette.emerald, 0.08f)
 
     MinimizedSectionContainer(
-        icon = Icons.Filled.DynamicFeed,
+        icon = if (priorityShieldActive) Icons.Filled.Shield else Icons.Filled.DynamicFeed,
         testTag = "minimized_section_inbox",
         onExpand = onExpand,
-        iconTint = if (hasInboxItems) lighting.headingColor else palette.accent,
-        containerColor = lighting.containerColor,
-        borderAccentColor = if (hasInboxItems) palette.calmBlue else palette.accent,
-        borderIntensity = if (hasInboxItems) CalmBorderIntensity.ACTIVE else CalmBorderIntensity.AMBIENT,
-        backdropModifier = Modifier.calmBlueLightingBackdrop(lighting, palette),
+        iconTint = when {
+            hasPriorityWaiting -> emeraldHeading
+            hasReviewedItems -> lighting.headingColor
+            else -> palette.accent
+        },
+        containerColor = when {
+            hasPriorityWaiting -> priorityContainer
+            hasReviewedItems -> lighting.containerColor
+            else -> palette.surface
+        },
+        borderAccentColor = when {
+            hasPriorityWaiting -> palette.emerald
+            hasReviewedItems -> palette.calmBlue
+            else -> palette.accent
+        },
+        borderIntensity = if (hasPriorityWaiting || hasReviewedItems) {
+            CalmBorderIntensity.ACTIVE
+        } else {
+            CalmBorderIntensity.AMBIENT
+        },
+        borderExtraGlowBoost = if (hasPriorityWaiting) 0.45f + 0.45f * sharedPhase.breath else 0f,
+        backdropModifier = when {
+            hasPriorityWaiting -> Modifier.priorityEmeraldWaveBackdrop(active = true, palette = palette)
+            hasReviewedItems -> Modifier.calmBlueLightingBackdrop(lighting, palette)
+            else -> Modifier
+        },
+        leadingIconContent = if (hasPriorityWaiting) {
+            {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .drawBehind {
+                            val b = sharedPhase.breath.coerceIn(0f, 1f)
+                            val radius = (size.minDimension * (0.46f + 0.14f * b))
+                            drawCircle(
+                                color = palette.emerald.copy(alpha = 0.18f + 0.20f * b),
+                                radius = radius
+                            )
+                        }
+                        .testTag("minimized_inbox_priority_glow"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (priorityShieldActive) Icons.Filled.Shield else Icons.Filled.DynamicFeed,
+                        contentDescription = null,
+                        tint = emeraldHeading,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        } else {
+            null
+        },
         content = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -450,35 +581,43 @@ fun MinimizedInboxBar(
             ) {
                 Text(
                     text = stringResource(R.string.minimized_inbox_label),
-                    style = if (hasInboxItems) {
-                        MaterialTheme.typography.titleLarge.copy(
+                    style = when {
+                        hasPriorityWaiting -> MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            shadow = emeraldShadow
+                        )
+                        hasReviewedItems -> MaterialTheme.typography.titleLarge.copy(
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             shadow = lighting.textShadow
                         )
-                    } else {
-                        MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                        else -> MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
                     },
-                    color = if (hasInboxItems) {
-                        lighting.headingColor
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
+                    color = when {
+                        hasPriorityWaiting -> emeraldHeading
+                        hasReviewedItems -> lighting.headingColor
+                        else -> MaterialTheme.colorScheme.onSurface
                     },
                     modifier = Modifier.testTag("minimized_inbox_heading")
                 )
                 if (calmPrefs.hideUnreadCounts) {
-                    if (unreadCount > 0) {
+                    if (hasPriorityWaiting) {
                         Box(
                             modifier = Modifier
-                                .size(7.dp)
+                                .size(8.dp)
                                 .clip(CircleShape)
-                                .background(lighting.headingColor)
+                                .background(emeraldHeading)
                                 .testTag("minimized_inbox_quiet_dot")
                         )
                         Text(
-                            text = stringResource(R.string.calm_inbox_new_activity),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = if (priorityShieldActive) {
+                                stringResource(R.string.minimized_inbox_priority_waiting)
+                            } else {
+                                stringResource(R.string.calm_inbox_new_activity)
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                            color = emeraldHeading.copy(alpha = 0.92f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("minimized_inbox_status")
@@ -494,7 +633,11 @@ fun MinimizedInboxBar(
                         )
                     } else {
                         Text(
-                            text = stringResource(R.string.calm_inbox_caught_up),
+                            text = if (priorityShieldActive) {
+                                stringResource(R.string.minimized_inbox_shield_quiet)
+                            } else {
+                                stringResource(R.string.calm_inbox_caught_up)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -504,20 +647,34 @@ fun MinimizedInboxBar(
                     }
                 } else {
                     val parts = buildList {
-                        if (unreadCount > 0) add("$unreadCount unread")
-                        else if (totalInboxCount > 0) add("$totalInboxCount alert${if (totalInboxCount == 1) "" else "s"}")
-                        if (linksCount > 0) add("$linksCount links")
+                        if (hasPriorityWaiting) {
+                            add(
+                                if (priorityShieldActive) {
+                                    stringResource(R.string.minimized_inbox_priority_waiting_count, unreadCount)
+                                } else {
+                                    "$unreadCount unread"
+                                }
+                            )
+                        } else if (totalInboxCount > 0) {
+                            add("$totalInboxCount alert${if (totalInboxCount == 1) "" else "s"}")
+                        }
+                        if (starredCount > 0) add("$starredCount starred")
                     }
                     Text(
                         text = if (parts.isNotEmpty()) {
                             parts.joinToString(" • ")
+                        } else if (priorityShieldActive) {
+                            stringResource(R.string.minimized_inbox_shield_quiet)
                         } else {
                             stringResource(R.string.calm_inbox_caught_up)
                         },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = if (hasPriorityWaiting) FontWeight.Medium else FontWeight.Normal
+                        ),
+                        color = if (hasPriorityWaiting) emeraldHeading.copy(alpha = 0.92f) else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("minimized_inbox_status")
                     )
                 }
             }

@@ -1,5 +1,7 @@
 package com.example.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DynamicFeed
 import androidx.compose.material.icons.filled.Edit
@@ -45,6 +48,7 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -68,6 +72,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -104,8 +109,9 @@ enum class HomeSectionTarget {
     CLOCK,
     MUSIC,
     CALENDAR,
+    TASKS,
     FEED,
-    VAULT,
+    STARRED,
     APPS
 }
 
@@ -330,8 +336,12 @@ fun LazyListScope.appDrawerSectionItems(
                     }
                 }
             }
+
+            Spacer(Modifier.height(4.dp))
         }
     }
+
+    val isSearching = searchQuery.isNotBlank()
 
     if (groupedApps.isEmpty()) {
         item(key = "app_drawer_empty") {
@@ -339,6 +349,7 @@ fun LazyListScope.appDrawerSectionItems(
             val emptyShape = RoundedCornerShape(16.dp)
             Card(
                 modifier = Modifier
+                    .then(if (isSearching) Modifier else Modifier.animateItem())
                     .fillMaxWidth()
                     .clip(emptyShape)
                     .calmingLitBorder(
@@ -369,6 +380,7 @@ fun LazyListScope.appDrawerSectionItems(
                 val palette = LocalNephoPalette.current
                 Row(
                     modifier = Modifier
+                        .then(if (isSearching) Modifier else Modifier.animateItem())
                         .fillMaxWidth()
                         .padding(top = 6.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -402,6 +414,7 @@ fun LazyListScope.appDrawerSectionItems(
                     shape = rowShape,
                     color = palette.surface,
                     modifier = Modifier
+                        .then(if (isSearching) Modifier else Modifier.animateItem())
                         .fillMaxWidth()
                         .clip(rowShape)
                         .calmingLitBorder(
@@ -468,20 +481,31 @@ fun BottomShortcutDock(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalNephoPalette.current
+    val lightingPhase = LocalCalmLightingPhase.current
     val visibleDockApps = remember(pinnedApps) {
         pinnedApps.take(LauncherAppCatalog.MAX_DOCK_VISIBLE)
     }
+    var dragProgress by remember { mutableFloatStateOf(0f) }
+    val animatedPullGlow by animateFloatAsState(
+        targetValue = dragProgress,
+        animationSpec = tween(durationMillis = if (lightingPhase.isMotionEnabled) 160 else 0),
+        label = "bottom_dock_pull_glow"
+    )
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .calmingLitBorder(
-                accentColor = palette.accent,
+                accentColor = if (animatedPullGlow > 0.08f) palette.calmBlueBright else palette.accent,
                 strokeWidth = 1.15.dp,
                 intensity = CalmBorderIntensity.AMBIENT,
-                topEdgeOnly = true
+                topEdgeOnly = true,
+                extraGlowBoost = animatedPullGlow
             )
-            .swipeUpGestureOverlay(onSwipeUp = onSwipeUp)
+            .swipeUpGestureOverlay(
+                onSwipeUp = onSwipeUp,
+                onDragProgress = { dragProgress = it }
+            )
             .testTag("bottom_shortcut_dock"),
         color = palette.surface,
         shadowElevation = 8.dp
@@ -574,7 +598,7 @@ fun ShortcutDrawerSheet(
     allInstalledApps: List<LauncherAppInfo>,
     isDefaultHome: Boolean,
     unreadCount: Int,
-    linksCount: Int,
+    starredCount: Int,
     onLaunchApp: (LauncherAppInfo) -> Unit,
     onTogglePin: (LauncherAppInfo) -> Unit,
     onMovePinnedShortcut: (packageName: String, delta: Int) -> Unit,
@@ -667,6 +691,15 @@ fun ShortcutDrawerSheet(
                     }
                 )
                 SectionJumpChip(
+                    label = stringResource(R.string.dock_jump_tasks),
+                    icon = Icons.Filled.CheckCircleOutline,
+                    tag = "drawer_jump_tasks",
+                    onClick = {
+                        onJumpToSection(HomeSectionTarget.TASKS)
+                        onDismiss()
+                    }
+                )
+                SectionJumpChip(
                     label = if (unreadCount > 0 && !calmPrefs.hideUnreadCounts) {
                         "${stringResource(R.string.dock_jump_feed)} ($unreadCount)"
                     } else {
@@ -680,15 +713,15 @@ fun ShortcutDrawerSheet(
                     }
                 )
                 SectionJumpChip(
-                    label = if (linksCount > 0 && !calmPrefs.hideUnreadCounts) {
-                        "${stringResource(R.string.dock_jump_vault)} ($linksCount)"
+                    label = if (starredCount > 0 && !calmPrefs.hideUnreadCounts) {
+                        "${stringResource(R.string.dock_jump_starred)} ($starredCount)"
                     } else {
-                        stringResource(R.string.dock_jump_vault)
+                        stringResource(R.string.dock_jump_starred)
                     },
-                    icon = Icons.Filled.Link,
-                    tag = "drawer_jump_vault",
+                    icon = Icons.Filled.Star,
+                    tag = "drawer_jump_starred",
                     onClick = {
-                        onJumpToSection(HomeSectionTarget.VAULT)
+                        onJumpToSection(HomeSectionTarget.STARRED)
                         onDismiss()
                     }
                 )

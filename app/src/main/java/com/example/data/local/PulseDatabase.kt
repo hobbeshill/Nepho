@@ -14,9 +14,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DigestSettingsEntity::class,
         DigestEventEntity::class,
         DigestSummaryEntity::class,
-        CaptureDiagnosticEntity::class
+        CaptureDiagnosticEntity::class,
+        TaskItemEntity::class
     ],
-    version = 6,
+    version = 9,
     exportSchema = false
 )
 abstract class PulseDatabase : RoomDatabase() {
@@ -115,6 +116,48 @@ abstract class PulseDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `tasks` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`text` TEXT NOT NULL, " +
+                        "`isCompleted` INTEGER NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, " +
+                        "`completedAt` INTEGER)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_tasks_isCompleted` ON `tasks` (`isCompleted`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_tasks_createdAt` ON `tasks` (`createdAt`)"
+                )
+            }
+        }
+
+        internal val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE pulse_notifications ADD COLUMN conversationTurnsJson TEXT NOT NULL DEFAULT '[]'"
+                )
+            }
+        }
+
+        internal val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN sortOrder INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_tasks_sortOrder` ON `tasks` (`sortOrder`)")
+                db.execSQL(
+                    "UPDATE tasks SET sortOrder = (" +
+                        "SELECT COUNT(*) FROM tasks AS t2 " +
+                        "WHERE t2.isCompleted = tasks.isCompleted AND (" +
+                        "t2.createdAt > tasks.createdAt OR (t2.createdAt = tasks.createdAt AND t2.id > tasks.id)" +
+                        ")" +
+                    ")"
+                )
+            }
+        }
+
         fun getInstance(context: Context): PulseDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -127,7 +170,10 @@ abstract class PulseDatabase : RoomDatabase() {
                         MIGRATION_2_3,
                         MIGRATION_3_4,
                         MIGRATION_4_5,
-                        MIGRATION_5_6
+                        MIGRATION_5_6,
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
                     )
                     .build()
                     .also { INSTANCE = it }

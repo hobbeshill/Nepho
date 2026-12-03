@@ -1474,7 +1474,7 @@ class ExampleRobolectricTest {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         val vm = PulseViewModel(app)
 
-        vm.selectTab(PulseTab.LINKS_VAULT)
+        vm.selectTab(PulseTab.STARRED)
         vm.applyAppFilterFromWidget(
             packageName = SupportedApp.MESSAGES.packageName,
             appLabel = "Messages",

@@ -18,8 +18,10 @@ import com.example.MainActivity
 import com.example.R
 import com.example.data.CaptureOutcome
 import com.example.data.NativeReplyHandle
+import com.example.data.PriorityShieldPolicy
 import com.example.data.PulseJsonCodec
 import com.example.data.PulseRepository
+import com.example.data.isNativeReplyActionLabel
 import com.example.data.pulseThreadId
 import com.example.widget.NephoUnreadWidgetProvider
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +30,7 @@ import kotlinx.coroutines.launch
 
 object LocalPulseNotifier {
     const val CHANNEL_ID = "nepho_stream"
+    const val PRIORITY_CHANNEL_ID = "nepho_priority"
     const val REMINDER_CHANNEL_ID = "nepho_reminders"
     const val DIGEST_CHANNEL_ID = "nepho_digests"
     const val REMOTE_INPUT_KEY = "pulse_inline_reply"
@@ -56,6 +59,16 @@ object LocalPulseNotifier {
                     description = context.getString(R.string.notification_channel_desc)
                 }
                 manager?.createNotificationChannel(channel)
+            }
+            if (manager?.getNotificationChannel(PRIORITY_CHANNEL_ID) == null) {
+                val priorityChannel = NotificationChannel(
+                    PRIORITY_CHANNEL_ID,
+                    context.getString(R.string.priority_channel_name),
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = context.getString(R.string.priority_channel_desc)
+                }
+                manager?.createNotificationChannel(priorityChannel)
             }
             if (manager?.getNotificationChannel(REMINDER_CHANNEL_ID) == null) {
                 val reminderChannel = NotificationChannel(
@@ -153,7 +166,10 @@ object LocalPulseNotifier {
         secondaryActions: List<String>,
         registerLocalFallbackHandle: Boolean = true,
         isStarred: Boolean = false,
-        onlyAlertOnce: Boolean = false
+        onlyAlertOnce: Boolean = false,
+        isPriority: Boolean = false,
+        fallbackReplyActionLabel: String? = null,
+        fallbackReplyPendingIntent: PendingIntent? = null
     ) {
         ensureChannel(context)
 
@@ -186,7 +202,7 @@ object LocalPulseNotifier {
         )
 
         val secondaryIntents = LinkedHashMap<String, PendingIntent>()
-        secondaryActions.take(2).forEachIndexed { idx, label ->
+        secondaryActions.take(4).forEachIndexed { idx, label ->
             val secIntent = Intent(context, PulseActionReceiver::class.java).apply {
                 action = PulseActionReceiver.ACTION_SECONDARY
                 putExtra(PulseActionReceiver.EXTRA_KEY, key)
@@ -253,39 +269,65 @@ object LocalPulseNotifier {
 
         if (!hasNotificationPermission(context)) return
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        val channelId = if (isPriority) PRIORITY_CHANNEL_ID else CHANNEL_ID
+        val contentTitle = if (isPriority) "Priority • [$appLabel] $title" else "[$appLabel] $title"
+        val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_nepho_notification)
-            .setContentTitle("[$appLabel] $title")
+            .setContentTitle(contentTitle)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setContentIntent(openAppIntent)
             .setDeleteIntent(swipeDismissPendingIntent)
             .addExtras(Bundle().apply { putString(EXTRA_NEPHO_KEY, key) })
             .setAutoCancel(true)
             .setOnlyAlertOnce(onlyAlertOnce)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(if (isPriority) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
 
-        // Mirror the actions Nepho offers in-app: Reply, the source app's own actions,
-        // Dismiss, and Star. The shade renders at most 3 action buttons, so prioritize
-        // Reply and the app's native actions, then fill with Dismiss/Star.
+        // Mirror the actions Nepho offers in-app: Reply (RemoteInput or source app's native
+        // Reply action such as Gmail), the source app's other actions, Dismiss, and Star.
         var actionSlots = 3
+        var promotedReplyLabel: String? = null
         if (canReply) {
             val replyAction = NotificationCompat.Action.Builder(
                 android.R.drawable.ic_menu_send,
-                context.getString(R.string.action_send),
+                context.getString(R.string.action_reply),
                 replyPendingIntent
             )
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                .setShowsUserInterface(false)
                 .addRemoteInput(remoteInput)
                 .setAllowGeneratedReplies(true)
                 .build()
             builder.addAction(replyAction)
             actionSlots--
+        } else {
+            val resolvedFallbackLabel = fallbackReplyActionLabel
+                ?: secondaryActions.firstOrNull(::isNativeReplyActionLabel)
+            val resolvedFallbackIntent = fallbackReplyPendingIntent
+                ?: resolvedFallbackLabel?.let { secondaryIntents[it] }
+            if (resolvedFallbackIntent != null) {
+                val nativeReplyAction = NotificationCompat.Action.Builder(
+                    android.R.drawable.ic_menu_send,
+                    resolvedFallbackLabel ?: context.getString(R.string.action_reply),
+                    resolvedFallbackIntent
+                )
+                    .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                    .setShowsUserInterface(true)
+                    .build()
+                builder.addAction(nativeReplyAction)
+                promotedReplyLabel = resolvedFallbackLabel
+                actionSlots--
+            }
         }
 
-        secondaryIntents.entries.take((actionSlots - 1).coerceAtLeast(0)).forEach { (label, pendingIntent) ->
-            builder.addAction(0, label, pendingIntent)
-            actionSlots--
-        }
+        secondaryIntents.entries
+            .filterNot { (label, _) -> promotedReplyLabel != null && label == promotedReplyLabel }
+            .take((actionSlots - 1).coerceAtLeast(0))
+            .forEach { (label, pendingIntent) ->
+                builder.addAction(0, label, pendingIntent)
+                actionSlots--
+            }
 
         if (actionSlots > 0) {
             builder.addAction(0, context.getString(R.string.action_dismiss), dismissPendingIntent)
@@ -352,14 +394,23 @@ class PulseActionReceiver : BroadcastReceiver() {
         when (action) {
             ACTION_REPLY -> {
                 if (!replyText.isNullOrBlank()) {
-                    repository.sendInlineReply(key, replyText, fromShadeReceiver = true)
+                    val result = repository.sendReplyWithResult(
+                        key = key,
+                        replyText = replyText,
+                        fromShadeReceiver = true
+                    )
                     if (existing != null && !existing.isDismissed) {
+                        val detail = when {
+                            result.deliveredToSourceApp -> "Replied from shade and synced to Nepho Feed."
+                            result.fallbackOpened -> "Opened ${existing.appLabel} from shade to complete reply."
+                            else -> "Direct reply handle expired; kept message in Nepho Feed."
+                        }
                         repository.recordCaptureDiagnostic(
                             packageName = existing.packageName,
                             appLabel = existing.appLabel,
                             titlePreview = existing.title,
                             outcome = CaptureOutcome.SYNCED_REMOVAL,
-                            detail = "Replied from shade and synced to Nepho Feed."
+                            detail = detail
                         )
                     }
                 }
@@ -413,6 +464,23 @@ class PulseActionReceiver : BroadcastReceiver() {
             ACTION_STAR -> {
                 val nextStarred = repository.toggleNotificationStar(key)
                 if (existing != null && !existing.isDismissed && notificationId != -1) {
+                    val priorityPrefs = repository.sessionPreferences.getPriorityShieldPrefs()
+                    val isPriority = PriorityShieldPolicy.isPriorityApp(
+                        packageName = existing.packageName,
+                        priorityAppPackages = priorityPrefs.priorityAppPackages
+                    ) || PriorityShieldPolicy.isPriorityMessage(
+                        packageName = existing.packageName,
+                        title = existing.title,
+                        body = existing.body,
+                        contacts = priorityPrefs.contacts,
+                        sourceChannel = existing.sourceChannel
+                    )
+                    val decodedActions = PulseJsonCodec.decodeStringList(existing.secondaryActionsJson)
+                    val fallbackLabel = decodedActions.firstOrNull(::isNativeReplyActionLabel)
+                    val fallbackIntent = repository.getNativeReplyActionIntent(
+                        key = key,
+                        threadId = pulseThreadId(existing.packageName, existing.title)
+                    )
                     LocalPulseNotifier.postInteractiveLocalNotification(
                         context = context,
                         repository = repository,
@@ -423,10 +491,13 @@ class PulseActionReceiver : BroadcastReceiver() {
                         title = existing.title,
                         body = existing.body,
                         canReply = existing.canReply,
-                        secondaryActions = PulseJsonCodec.decodeStringList(existing.secondaryActionsJson),
+                        secondaryActions = decodedActions,
                         registerLocalFallbackHandle = false,
                         isStarred = nextStarred,
-                        onlyAlertOnce = true
+                        onlyAlertOnce = true,
+                        isPriority = isPriority,
+                        fallbackReplyActionLabel = fallbackLabel,
+                        fallbackReplyPendingIntent = fallbackIntent
                     )
                 }
             }
