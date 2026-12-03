@@ -104,7 +104,8 @@ data class CalmVisualPrefs(
     val animationPace: CalmAnimationPace = CalmAnimationPace.SERENE,
     val backdropStyle: CalmBackdropStyle = CalmBackdropStyle.SOFT_AURORA,
     val starlightParticlesEnabled: Boolean = true,
-    val touchRipplesEnabled: Boolean = true
+    val touchRipplesEnabled: Boolean = true,
+    val touchSoundsEnabled: Boolean = true
 )
 
 /** Which optional home screen sections the user wants rendered, their order, and minimized states. */
@@ -203,6 +204,7 @@ class SessionPreferences(private val context: Context) {
         val CALM_BACKDROP_STYLE = stringPreferencesKey("calm_backdrop_style")
         val CALM_STARLIGHT_PARTICLES_ENABLED = booleanPreferencesKey("calm_starlight_particles_enabled")
         val CALM_TOUCH_RIPPLES_ENABLED = booleanPreferencesKey("calm_touch_ripples_enabled")
+        val CALM_TOUCH_SOUNDS_ENABLED = booleanPreferencesKey("calm_touch_sounds_enabled")
         val LAST_AUTO_RESTART_AT = longPreferencesKey("listener_last_auto_restart_at")
         val PRIORITY_SHIELD_ENABLED = booleanPreferencesKey("priority_shield_enabled")
         val PRIORITY_CONTACTS_JSON = stringPreferencesKey("priority_contacts_json")
@@ -305,7 +307,8 @@ class SessionPreferences(private val context: Context) {
             animationPace = parseEnum(prefs[Keys.CALM_ANIMATION_PACE], CalmAnimationPace.SERENE),
             backdropStyle = parseEnum(prefs[Keys.CALM_BACKDROP_STYLE], CalmBackdropStyle.SOFT_AURORA),
             starlightParticlesEnabled = prefs[Keys.CALM_STARLIGHT_PARTICLES_ENABLED] ?: true,
-            touchRipplesEnabled = prefs[Keys.CALM_TOUCH_RIPPLES_ENABLED] ?: true
+            touchRipplesEnabled = prefs[Keys.CALM_TOUCH_RIPPLES_ENABLED] ?: true,
+            touchSoundsEnabled = prefs[Keys.CALM_TOUCH_SOUNDS_ENABLED] ?: true
         )
     }.distinctUntilChanged()
 
@@ -440,6 +443,7 @@ class SessionPreferences(private val context: Context) {
             prefs[Keys.CALM_BACKDROP_STYLE] = calmPrefs.backdropStyle.name
             prefs[Keys.CALM_STARLIGHT_PARTICLES_ENABLED] = calmPrefs.starlightParticlesEnabled
             prefs[Keys.CALM_TOUCH_RIPPLES_ENABLED] = calmPrefs.touchRipplesEnabled
+            prefs[Keys.CALM_TOUCH_SOUNDS_ENABLED] = calmPrefs.touchSoundsEnabled
         }
     }
 

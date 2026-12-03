@@ -267,6 +267,15 @@ fun CalmAtmosphereSettingsSection(
                 onSetCalmPrefs(calmPrefs.copy(touchRipplesEnabled = enabled))
             }
         )
+        CalmEffectToggleRow(
+            title = stringResource(R.string.calm_touch_sounds_label),
+            subtitle = stringResource(R.string.calm_touch_sounds_desc),
+            checked = calmPrefs.touchSoundsEnabled,
+            testTag = "calm_touch_sounds_switch",
+            onCheckedChange = { enabled ->
+                onSetCalmPrefs(calmPrefs.copy(touchSoundsEnabled = enabled))
+            }
+        )
     }
 }
 

@@ -244,7 +244,8 @@ class PulseRepository private constructor(
         sourceChannel: String,
         imageUri: String? = null,
         conversationTurns: List<ConversationTurn> = emptyList(),
-        isSelfUpdate: Boolean = false
+        isSelfUpdate: Boolean = false,
+        account: String? = null
     ): IngestResult {
         val existing = dao.getByKey(key)
         val recentThreadRows = dao.getRecentByThread(packageName, title)
@@ -327,7 +328,8 @@ class PulseRepository private constructor(
             isStarred = preserveStar,
             reminderAt = existing?.reminderAt,
             reminderNote = existing?.reminderNote,
-            conversationTurnsJson = PulseJsonCodec.encodeConversationTurns(mergedTurns)
+            conversationTurnsJson = PulseJsonCodec.encodeConversationTurns(mergedTurns),
+            account = account?.takeIf { it.isNotBlank() } ?: existing?.account
         )
 
         val linkEntities = parsedUrls.map { parsed ->
@@ -1072,7 +1074,8 @@ private fun PulseNotificationEntity.toDomain(): PulseNotificationItem =
         isStarred = isStarred,
         reminderAt = reminderAt,
         reminderNote = reminderNote,
-        conversationTurns = PulseJsonCodec.decodeConversationTurns(conversationTurnsJson)
+        conversationTurns = PulseJsonCodec.decodeConversationTurns(conversationTurnsJson),
+        account = account
     )
 
 private fun ExtractedLinkEntity.toDomain(): ExtractedLinkItem =

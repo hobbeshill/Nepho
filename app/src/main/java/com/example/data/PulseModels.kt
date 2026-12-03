@@ -44,7 +44,9 @@ data class PulseNotificationItem(
     val isStarred: Boolean = false,
     val reminderAt: Long? = null,
     val reminderNote: String? = null,
-    val conversationTurns: List<ConversationTurn> = emptyList()
+    val conversationTurns: List<ConversationTurn> = emptyList(),
+    /** Source account inside the app (e.g. Gmail account email), when the app reports one. */
+    val account: String? = null
 ) {
     val supportedApp: SupportedApp
         get() = SupportedApp.fromPackageName(packageName)
@@ -72,6 +74,30 @@ fun isNativeReplyActionLabel(label: String): Boolean {
         normalized == "reply all" ||
         normalized == "quick reply" ||
         normalized.startsWith("reply ")
+}
+
+/** True when [packageName] belongs to a supported email app (Gmail, Outlook). */
+fun isEmailAppPackage(packageName: String): Boolean =
+    packageName == SupportedApp.GMAIL.packageName ||
+        packageName == SupportedApp.OUTLOOK.packageName
+
+/** True when a captured notification action label represents a delete/trash action. */
+fun isDeleteActionLabel(label: String): Boolean {
+    val normalized = label.trim().lowercase()
+    return normalized == "delete" ||
+        normalized == "trash" ||
+        normalized.startsWith("delete ") ||
+        normalized.startsWith("trash ")
+}
+
+/**
+ * For email apps, reorders captured secondary actions so delete-style actions come first
+ * (ahead of Archive). Other apps keep their original captured order.
+ */
+fun orderSecondaryActionsForApp(packageName: String, actions: List<String>): List<String> {
+    if (!isEmailAppPackage(packageName) || actions.size < 2) return actions
+    val (deleteActions, otherActions) = actions.partition { isDeleteActionLabel(it) }
+    return if (deleteActions.isEmpty()) actions else deleteActions + otherActions
 }
 
 data class ExtractedLinkItem(

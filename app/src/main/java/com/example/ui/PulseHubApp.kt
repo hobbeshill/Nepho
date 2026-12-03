@@ -45,6 +45,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.DynamicFeed
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Home
@@ -201,6 +203,7 @@ fun NephoApp(
     val collapsedGroups = remember { mutableStateMapOf<String, Boolean>() }
     val collapsedQuietGroups = remember { mutableStateMapOf<String, Boolean>() }
     val collapsedStarredGroups = remember { mutableStateMapOf<String, Boolean>() }
+    val soundEngine = rememberCalmSoundEngine()
 
     var menuExpanded by remember { mutableStateOf(false) }
     var showComposeDialog by rememberSaveable { mutableStateOf(false) }
@@ -213,6 +216,7 @@ fun NephoApp(
     var showHomeSectionsDialog by rememberSaveable { mutableStateOf(false) }
     var showShortcutDrawer by rememberSaveable { mutableStateOf(false) }
     var showAlphabeticalAppDrawer by rememberSaveable { mutableStateOf(false) }
+    var showMeditationScreen by rememberSaveable { mutableStateOf(false) }
     var isAppSearchFocused by remember { mutableStateOf(false) }
     var isStarredSearchFocused by remember { mutableStateOf(false) }
     var isTasksInputFocused by remember { mutableStateOf(false) }
@@ -291,6 +295,13 @@ fun NephoApp(
             menuExpanded = false
             reminderTargetItem = null
             threadTargetId = null
+            showMeditationScreen = false
+            // Home press collapses every open app-group drawer across the inbox tabs
+            allNotifications.forEach { item ->
+                collapsedGroups[item.packageName] = true
+                collapsedQuietGroups[item.packageName] = true
+                collapsedStarredGroups[item.packageName] = true
+            }
             launch { portraitListState.animateScrollToItem(0) }
             launch { landscapeLeftListState.animateScrollToItem(0) }
             launch { landscapeRightListState.animateScrollToItem(0) }
@@ -854,7 +865,8 @@ fun NephoApp(
                                     heldWaitingCount = 0,
                                     isPullingMessages = false,
                                     onPullMessages = {},
-                                    onOpenPriorityDialog = { showPriorityShieldDialog = true }
+                                    onOpenPriorityDialog = { showPriorityShieldDialog = true },
+                                    onStartMeditation = { showMeditationScreen = true }
                                 )
                             }
                             PulseTab.QUIET -> {
@@ -1005,6 +1017,37 @@ fun NephoApp(
                             )
                         },
                         actions = {
+                            IconButton(
+                                onClick = {
+                                    viewModel.setCalmVisualPrefs(
+                                        calmVisualPrefs.copy(touchSoundsEnabled = !calmVisualPrefs.touchSoundsEnabled)
+                                    )
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("touch_sounds_mute_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (calmVisualPrefs.touchSoundsEnabled) {
+                                        Icons.AutoMirrored.Outlined.VolumeUp
+                                    } else {
+                                        Icons.AutoMirrored.Outlined.VolumeOff
+                                    },
+                                    contentDescription = stringResource(
+                                        if (calmVisualPrefs.touchSoundsEnabled) {
+                                            R.string.action_mute_touch_sounds
+                                        } else {
+                                            R.string.action_unmute_touch_sounds
+                                        }
+                                    ),
+                                    tint = if (calmVisualPrefs.touchSoundsEnabled) {
+                                        palette.emerald
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+
                             IconButton(
                                 onClick = { showPriorityShieldDialog = true },
                                 modifier = Modifier
@@ -1263,6 +1306,10 @@ fun NephoApp(
                         controller = touchRippleController,
                         palette = palette
                     )
+                    .calmTouchSounds(
+                        engine = soundEngine,
+                        enabled = calmVisualPrefs.touchSoundsEnabled
+                    )
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
                     .imePadding()
@@ -1313,7 +1360,10 @@ fun NephoApp(
                                 }
                                 if (showHomeCanvasQuote && !homeSections.showInbox) {
                                     item(key = "home_soothing_quote_left") {
-                                        SoothingQuotesCard(modifier = Modifier.animateItem())
+                                        SoothingQuotesCard(
+                                            modifier = Modifier.animateItem(),
+                                            onStartMeditation = { showMeditationScreen = true }
+                                        )
                                     }
                                 }
                                 item(key = "landscape_left_bottom_spacer") {
@@ -1342,7 +1392,10 @@ fun NephoApp(
                                     emitHomeSection(HomeSectionId.INBOX)
                                     if (showHomeCanvasQuote) {
                                         item(key = "home_soothing_quote_right") {
-                                            SoothingQuotesCard(modifier = Modifier.animateItem())
+                                            SoothingQuotesCard(
+                                                modifier = Modifier.animateItem(),
+                                                onStartMeditation = { showMeditationScreen = true }
+                                            )
                                         }
                                     }
                                     item(key = "landscape_right_bottom_spacer") {
@@ -1387,7 +1440,10 @@ fun NephoApp(
 
                             if (showHomeCanvasQuote) {
                                 item(key = "home_soothing_quote_portrait") {
-                                    SoothingQuotesCard(modifier = Modifier.animateItem())
+                                    SoothingQuotesCard(
+                                        modifier = Modifier.animateItem(),
+                                        onStartMeditation = { showMeditationScreen = true }
+                                    )
                                 }
                             }
 
@@ -1419,6 +1475,13 @@ fun NephoApp(
                     }
                 }
             }
+        }
+
+        if (showMeditationScreen) {
+            MeditationScreen(
+                soundEngine = soundEngine,
+                onClose = { showMeditationScreen = false }
+            )
         }
         }
     }
@@ -1939,6 +2002,15 @@ private fun computeInboxItemCount(
                     count += 1 // group header
                     if (collapsedGroups[pkg] != true) {
                         count += items.size
+                        // Account sub-headers appear when one app reports multiple accounts
+                        val distinctAccounts = items
+                            .mapNotNull { it.account?.takeIf(String::isNotBlank) }
+                            .distinct()
+                        if (distinctAccounts.size > 1) {
+                            count += items
+                                .groupBy { it.account?.takeIf(String::isNotBlank).orEmpty() }
+                                .size
+                        }
                     }
                 }
             } else if (isNotificationAccessGranted) {

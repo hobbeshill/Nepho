@@ -33,7 +33,8 @@ data class PulseNotificationEntity(
     val isStarred: Boolean = false,
     val reminderAt: Long? = null,
     val reminderNote: String? = null,
-    val conversationTurnsJson: String = "[]"
+    val conversationTurnsJson: String = "[]",
+    val account: String? = null
 )
 
 @Entity(

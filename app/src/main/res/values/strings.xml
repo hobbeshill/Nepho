@@ -368,6 +368,15 @@
     <string name="quotes_card_header">Quiet Reflection</string>
     <string name="quotes_card_next_desc">Show another soothing quote</string>
     <string name="quotes_card_tap_hint">Tap for another reflection</string>
+    <string name="quotes_meditation_option">Begin a meditation session</string>
+    <!-- Meditation session screen -->
+    <string name="meditation_title">Meditation</string>
+    <string name="meditation_close">End meditation session</string>
+    <string name="meditation_mute">Mute meditation sound</string>
+    <string name="meditation_unmute">Unmute meditation sound</string>
+    <string name="meditation_hint">Touch the water, or drift a finger slowly across it</string>
+    <!-- Feed account sub-grouping -->
+    <string name="feed_account_other">Other messages</string>
     <string name="health_dot_connected_desc">Notification listener connected</string>
     <string name="health_dot_reconnecting_desc">Reconnecting notification listener</string>
     <string name="health_dot_disconnected_desc">Notification listener disconnected</string>
@@ -440,6 +449,10 @@
     <string name="calm_starlight_desc">Soft glowing light motes drifting slowly behind your home screen</string>
     <string name="calm_touch_ripples_label">Touch &amp; pull ripple glow</string>
     <string name="calm_touch_ripples_desc">Gentle expanding halo on touch and when pulling for messages</string>
+    <string name="calm_touch_sounds_label">Soothing touch sounds</string>
+    <string name="calm_touch_sounds_desc">Gentle tones on every touch with soft ambient pad chords woven from the same notes</string>
+    <string name="action_mute_touch_sounds">Mute soothing sounds</string>
+    <string name="action_unmute_touch_sounds">Unmute soothing sounds</string>
     <string name="calm_preview_tap_subtitle">Tap here to test touch ripples • Live starlight &amp; border glow</string>
     <string name="reflection_category_wisdom">Wisdom</string>
     <string name="reflection_category_breathe">Breathe</string>

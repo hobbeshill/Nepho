@@ -22,6 +22,7 @@ import com.example.data.ShadeMode
 import com.example.data.SupportedApp
 import com.example.data.isNativeReplyActionLabel
 import com.example.data.mergeConversationTurns
+import com.example.data.orderSecondaryActionsForApp
 import com.example.data.pulseThreadId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +44,8 @@ internal data class ExtractedNotificationContent(
     val hasMedia: Boolean,
     val senderHints: List<String> = emptyList(),
     val conversationTurns: List<ConversationTurn> = emptyList(),
-    val isLatestTurnFromUser: Boolean = false
+    val isLatestTurnFromUser: Boolean = false,
+    val accountHint: String = ""
 )
 
 /**
@@ -509,6 +511,9 @@ class NephoNotificationListener : NotificationListenerService() {
             }
         }
 
+        // Email apps must surface Delete ahead of Archive as the first action
+        val orderedSecondaryLabels = orderSecondaryActionsForApp(sbn.packageName, secondaryLabels)
+
         val canReply = replyPendingIntent != null && !replyRemoteInputs.isNullOrEmpty()
         val localNotificationId = (sbn.key.hashCode() and 0x7FFFFFFF).coerceAtLeast(1000)
         val threadId = pulseThreadId(sbn.packageName, finalTitle)
@@ -545,11 +550,12 @@ class NephoNotificationListener : NotificationListenerService() {
                 body = finalBody,
                 postTime = sbn.postTime,
                 canReply = canReply,
-                secondaryActions = secondaryLabels,
+                secondaryActions = orderedSecondaryLabels,
                 sourceChannel = resolvedSourceChannel,
                 imageUri = NotificationImageStore.capture(applicationContext, sbn.key, notification),
                 conversationTurns = extracted.conversationTurns,
-                isSelfUpdate = extracted.isLatestTurnFromUser
+                isSelfUpdate = extracted.isLatestTurnFromUser,
+                account = extracted.accountHint.takeIf { it.isNotBlank() }
             )
         }.onFailure { error ->
             Log.e(TAG, "Failed to persist notification ${sbn.key}", error)
@@ -612,7 +618,7 @@ class NephoNotificationListener : NotificationListenerService() {
                 title = finalTitle,
                 body = finalBody,
                 canReply = canReply,
-                secondaryActions = secondaryLabels,
+                secondaryActions = orderedSecondaryLabels,
                 registerLocalFallbackHandle = false,
                 isPriority = isPriorityBreakthrough,
                 fallbackReplyActionLabel = fallbackReplyLabel,
@@ -973,7 +979,9 @@ class NephoNotificationListener : NotificationListenerService() {
                 hasMedia = hasMedia,
                 senderHints = senderHints,
                 conversationTurns = dedupedTurns,
-                isLatestTurnFromUser = dedupedTurns.lastOrNull()?.isFromUser == true
+                isLatestTurnFromUser = dedupedTurns.lastOrNull()?.isFromUser == true,
+                // EXTRA_SUB_TEXT carries the source account (e.g. Gmail/Outlook account email)
+                accountHint = subText
             )
         }
 

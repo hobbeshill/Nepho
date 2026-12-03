@@ -1385,7 +1385,7 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             val cleanTitle = title.ifBlank { "${app.displayName} Shared Note" }
             val cleanBody = body.ifBlank { cleanTitle }
             val secondary = when (app) {
-                SupportedApp.OUTLOOK, SupportedApp.GMAIL -> listOf("Archive", "Delete")
+                SupportedApp.OUTLOOK, SupportedApp.GMAIL -> listOf("Delete", "Archive")
                 else -> listOf("Mark Read", "Mute")
             }
 

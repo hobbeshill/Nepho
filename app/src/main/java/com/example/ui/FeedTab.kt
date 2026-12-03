@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.AlarmAdd
+import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.MarkEmailUnread
@@ -262,7 +263,8 @@ fun LazyListScope.feedSectionItems(
     heldWaitingCount: Int = 0,
     isPullingMessages: Boolean = false,
     onPullMessages: () -> Unit = {},
-    onOpenPriorityDialog: () -> Unit = {}
+    onOpenPriorityDialog: () -> Unit = {},
+    onStartMeditation: (() -> Unit)? = null
 ) {
         if (!isNotificationAccessGranted || !bannerDismissed) {
             item(key = "onboarding_banner") {
@@ -304,28 +306,58 @@ fun LazyListScope.feedSectionItems(
                     )
                 }
                 if (!isCollapsed) {
-                    items(items = groupItems, key = { it.key }) { item ->
-                        SwipeableNotificationCard(
-                            item = item,
-                            timeText = timeFormatter.format(Date(item.postTime)),
-                            isPriority = PriorityShieldPolicy.isPriorityItem(item, priorityShieldPrefs),
-                            onOpenThread = { onOpenThread(item) },
-                            onOpenApp = { onOpenApp(item) },
-                            onToggleStar = { onToggleStar(item.key) },
-                            onSwipeToggleStar = { onSwipeToggleStar(item.key) },
-                            onSwipeDismiss = { onSwipeDismissItem(item.key) },
-                            onSwipeStarBlocked = onSwipeStarBlocked,
-                            onOpenReminderDialog = { onOpenReminderDialog(item) },
-                            onDismiss = { onDismissItem(item.key) },
-                            onOpenUrl = onOpenUrl,
-                            modifier = Modifier.animateItem()
-                        )
+                    fun emitCards(cardItems: List<PulseNotificationItem>) {
+                        items(items = cardItems, key = { it.key }) { item ->
+                            SwipeableNotificationCard(
+                                item = item,
+                                timeText = timeFormatter.format(Date(item.postTime)),
+                                isPriority = PriorityShieldPolicy.isPriorityItem(item, priorityShieldPrefs),
+                                onOpenThread = { onOpenThread(item) },
+                                onOpenApp = { onOpenApp(item) },
+                                onToggleStar = { onToggleStar(item.key) },
+                                onSwipeToggleStar = { onSwipeToggleStar(item.key) },
+                                onSwipeDismiss = { onSwipeDismissItem(item.key) },
+                                onSwipeStarBlocked = onSwipeStarBlocked,
+                                onOpenReminderDialog = { onOpenReminderDialog(item) },
+                                onDismiss = { onDismissItem(item.key) },
+                                onOpenUrl = onOpenUrl,
+                                modifier = Modifier.animateItem()
+                            )
+                        }
+                    }
+
+                    // When one app reports multiple source accounts, sub-group its
+                    // messages by account under the main app heading.
+                    val distinctAccounts = groupItems
+                        .mapNotNull { it.account?.takeIf(String::isNotBlank) }
+                        .distinct()
+                    if (distinctAccounts.size > 1) {
+                        val accountGroups = groupItems
+                            .groupBy { it.account?.takeIf(String::isNotBlank).orEmpty() }
+                            .entries
+                            .sortedByDescending { entry -> entry.value.maxOf { it.postTime } }
+                        accountGroups.forEach { (account, accountItems) ->
+                            item(key = "account_header_${packageName}_$account") {
+                                AccountSubHeader(
+                                    account = account,
+                                    appColor = feedAppColor(packageName),
+                                    messageCount = accountItems.size,
+                                    modifier = Modifier.animateItem()
+                                )
+                            }
+                            emitCards(accountItems)
+                        }
+                    } else {
+                        emitCards(groupItems)
                     }
                 }
             }
         } else if (selectedAppFilter == null && !unreadOnly && !hasLinksOnly && isNotificationAccessGranted && showSoothingQuotesWhenEmpty) {
             item(key = "empty_inbox_soothing_quote") {
-                SoothingQuotesCard(modifier = Modifier.animateItem())
+                SoothingQuotesCard(
+                    modifier = Modifier.animateItem(),
+                    onStartMeditation = onStartMeditation
+                )
             }
         }
 }
@@ -632,6 +664,43 @@ internal fun AppGroupHeader(
                 )
             }
         }
+    }
+}
+
+@Composable
+internal fun AccountSubHeader(
+    account: String,
+    appColor: Color,
+    messageCount: Int,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 8.dp, top = 2.dp)
+            .testTag("account_subheader_$account"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.AlternateEmail,
+            contentDescription = null,
+            tint = appColor.copy(alpha = 0.85f),
+            modifier = Modifier.size(13.dp)
+        )
+        Text(
+            text = account.ifEmpty { stringResource(R.string.feed_account_other) },
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = appColor.copy(alpha = 0.95f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        Text(
+            text = messageCount.toString(),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
