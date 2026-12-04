@@ -467,6 +467,10 @@
     <string name="calm_sound_noise_off">Off</string>
     <string name="calm_sound_noise_white">Soft white noise</string>
     <string name="calm_sound_noise_brown">Deep brown noise</string>
+    <string name="calm_sound_noise_octave_label">Noise octave: %1$d</string>
+    <string name="calm_sound_noise_octave_desc">Extra octave shift for the noise layer only, added on top of the all-sound octave. Slide left for deeper noise or right for brighter noise.</string>
+    <string name="calm_sound_noise_volume_label">Noise volume: %1$d%%</string>
+    <string name="calm_sound_noise_volume_desc">Loudness of the noise layer relative to the pads, from silent up to double strength</string>
     <string name="calm_sound_mute_label">Mute all sounds</string>
     <string name="calm_sound_mute_desc">Silence the soundscape and touch sounds without changing their settings</string>
     <string name="calm_sound_octave_label">All sound octaves: %1$d</string>

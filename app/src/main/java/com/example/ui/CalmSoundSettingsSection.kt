@@ -32,7 +32,8 @@ import kotlin.math.roundToInt
 /**
  * Soundscape & Sleep Sounds settings embedded inside the Home Layout & Calm Appearance
  * dialog. Offers per-mode (home screen / meditation) controls for the deep ambient pad
- * chords, the noise layer, mute, and the octave of all sounds. The home
+ * chords, the noise layer with its own octave and volume, mute, and the octave of
+ * all sounds. The home
  * soundscape keeps playing with the screen off, so Nepho doubles as a sleep sound
  * machine; everything here can also be switched fully off.
  */
@@ -162,6 +163,50 @@ private fun AmbientModeSoundControls(
                     onClick = { onSetSettings(settings.copy(noiseType = noise)) }
                 )
             }
+        }
+
+        if (settings.noiseType != AmbientNoiseType.OFF) {
+            val noiseOctaveLabel =
+                stringResource(R.string.calm_sound_noise_octave_label, settings.noiseOctaveShift)
+            Text(
+                text = noiseOctaveLabel,
+                style = MaterialTheme.typography.labelMedium
+            )
+            Text(
+                text = stringResource(R.string.calm_sound_noise_octave_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Slider(
+                value = settings.noiseOctaveShift.coerceIn(-2, 2).toFloat(),
+                onValueChange = { onSetSettings(settings.copy(noiseOctaveShift = it.roundToInt())) },
+                valueRange = -2f..2f,
+                steps = 3,
+                modifier = Modifier
+                    .semantics { contentDescription = noiseOctaveLabel }
+                    .testTag("${testTagPrefix}_noise_octave_slider")
+            )
+
+            val noiseVolumePercent = (settings.noiseVolume.coerceIn(0f, 2f) * 100).roundToInt()
+            val noiseVolumeLabel =
+                stringResource(R.string.calm_sound_noise_volume_label, noiseVolumePercent)
+            Text(
+                text = noiseVolumeLabel,
+                style = MaterialTheme.typography.labelMedium
+            )
+            Text(
+                text = stringResource(R.string.calm_sound_noise_volume_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Slider(
+                value = settings.noiseVolume.coerceIn(0f, 2f),
+                onValueChange = { onSetSettings(settings.copy(noiseVolume = it)) },
+                valueRange = 0f..2f,
+                modifier = Modifier
+                    .semantics { contentDescription = noiseVolumeLabel }
+                    .testTag("${testTagPrefix}_noise_volume_slider")
+            )
         }
     }
 }

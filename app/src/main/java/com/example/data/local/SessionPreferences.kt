@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -108,6 +109,8 @@ data class AmbientSoundSettings(
     val padsEnabled: Boolean = true,
     val noiseType: AmbientNoiseType = AmbientNoiseType.BROWN,
     val octaveShift: Int = 0,
+    val noiseOctaveShift: Int = 0,
+    val noiseVolume: Float = 1f,
     val muted: Boolean = false
 ) {
     val frequencyMultiplier: Float
@@ -117,9 +120,17 @@ data class AmbientSoundSettings(
     val tonalFrequencyMultiplier: Float
         get() = 0.5f * frequencyMultiplier
 
+    /** Noise spectrum follows the all-sound octave plus its own extra shift. */
+    val noiseFrequencyMultiplier: Float
+        get() = frequencyMultiplier * 2f.pow(noiseOctaveShift.coerceIn(-2, 2))
+
+    /** Noise level scaling, clamped to the slider's 0–200% range. */
+    val noiseGain: Float
+        get() = noiseVolume.coerceIn(0f, 2f)
+
     /** True when this mode produces any continuous sound at all. */
     val isAudible: Boolean
-        get() = !muted && (padsEnabled || noiseType != AmbientNoiseType.OFF)
+        get() = !muted && (padsEnabled || (noiseType != AmbientNoiseType.OFF && noiseGain > 0f))
 }
 
 /** Per-mode ambient soundscape preferences: home screen (sleep sounds) and meditation. */
@@ -243,11 +254,15 @@ class SessionPreferences(private val context: Context) {
         val CALM_SOUND_HOME_NOISE_TYPE = stringPreferencesKey("calm_sound_home_noise_type")
         val CALM_SOUND_HOME_PAD_REGISTER = stringPreferencesKey("calm_sound_home_pad_register")
         val CALM_SOUND_HOME_OCTAVE = intPreferencesKey("calm_sound_home_octave")
+        val CALM_SOUND_HOME_NOISE_OCTAVE = intPreferencesKey("calm_sound_home_noise_octave")
+        val CALM_SOUND_HOME_NOISE_VOLUME = floatPreferencesKey("calm_sound_home_noise_volume")
         val CALM_SOUND_HOME_MUTED = booleanPreferencesKey("calm_sound_home_muted")
         val CALM_SOUND_MEDITATION_PADS_ENABLED = booleanPreferencesKey("calm_sound_meditation_pads_enabled")
         val CALM_SOUND_MEDITATION_NOISE_TYPE = stringPreferencesKey("calm_sound_meditation_noise_type")
         val CALM_SOUND_MEDITATION_PAD_REGISTER = stringPreferencesKey("calm_sound_meditation_pad_register")
         val CALM_SOUND_MEDITATION_OCTAVE = intPreferencesKey("calm_sound_meditation_octave")
+        val CALM_SOUND_MEDITATION_NOISE_OCTAVE = intPreferencesKey("calm_sound_meditation_noise_octave")
+        val CALM_SOUND_MEDITATION_NOISE_VOLUME = floatPreferencesKey("calm_sound_meditation_noise_volume")
         val CALM_SOUND_MEDITATION_MUTED = booleanPreferencesKey("calm_sound_meditation_muted")
         val LAST_AUTO_RESTART_AT = longPreferencesKey("listener_last_auto_restart_at")
         val PRIORITY_SHIELD_ENABLED = booleanPreferencesKey("priority_shield_enabled")
@@ -363,6 +378,8 @@ class SessionPreferences(private val context: Context) {
                 noiseType = parseEnum(prefs[Keys.CALM_SOUND_HOME_NOISE_TYPE], AmbientNoiseType.BROWN),
                 octaveShift = (prefs[Keys.CALM_SOUND_HOME_OCTAVE]
                     ?: legacyOctave(prefs[Keys.CALM_SOUND_HOME_PAD_REGISTER])).coerceIn(-2, 2),
+                noiseOctaveShift = (prefs[Keys.CALM_SOUND_HOME_NOISE_OCTAVE] ?: 0).coerceIn(-2, 2),
+                noiseVolume = (prefs[Keys.CALM_SOUND_HOME_NOISE_VOLUME] ?: 1f).coerceIn(0f, 2f),
                 muted = prefs[Keys.CALM_SOUND_HOME_MUTED] ?: false
             ),
             meditation = AmbientSoundSettings(
@@ -370,6 +387,8 @@ class SessionPreferences(private val context: Context) {
                 noiseType = parseEnum(prefs[Keys.CALM_SOUND_MEDITATION_NOISE_TYPE], AmbientNoiseType.BROWN),
                 octaveShift = (prefs[Keys.CALM_SOUND_MEDITATION_OCTAVE]
                     ?: legacyOctave(prefs[Keys.CALM_SOUND_MEDITATION_PAD_REGISTER])).coerceIn(-2, 2),
+                noiseOctaveShift = (prefs[Keys.CALM_SOUND_MEDITATION_NOISE_OCTAVE] ?: 0).coerceIn(-2, 2),
+                noiseVolume = (prefs[Keys.CALM_SOUND_MEDITATION_NOISE_VOLUME] ?: 1f).coerceIn(0f, 2f),
                 muted = prefs[Keys.CALM_SOUND_MEDITATION_MUTED] ?: false
             )
         )
@@ -515,10 +534,14 @@ class SessionPreferences(private val context: Context) {
             prefs[Keys.CALM_SOUND_HOME_PADS_ENABLED] = soundPrefs.home.padsEnabled
             prefs[Keys.CALM_SOUND_HOME_NOISE_TYPE] = soundPrefs.home.noiseType.name
             prefs[Keys.CALM_SOUND_HOME_OCTAVE] = soundPrefs.home.octaveShift.coerceIn(-2, 2)
+            prefs[Keys.CALM_SOUND_HOME_NOISE_OCTAVE] = soundPrefs.home.noiseOctaveShift.coerceIn(-2, 2)
+            prefs[Keys.CALM_SOUND_HOME_NOISE_VOLUME] = soundPrefs.home.noiseVolume.coerceIn(0f, 2f)
             prefs[Keys.CALM_SOUND_HOME_MUTED] = soundPrefs.home.muted
             prefs[Keys.CALM_SOUND_MEDITATION_PADS_ENABLED] = soundPrefs.meditation.padsEnabled
             prefs[Keys.CALM_SOUND_MEDITATION_NOISE_TYPE] = soundPrefs.meditation.noiseType.name
             prefs[Keys.CALM_SOUND_MEDITATION_OCTAVE] = soundPrefs.meditation.octaveShift.coerceIn(-2, 2)
+            prefs[Keys.CALM_SOUND_MEDITATION_NOISE_OCTAVE] = soundPrefs.meditation.noiseOctaveShift.coerceIn(-2, 2)
+            prefs[Keys.CALM_SOUND_MEDITATION_NOISE_VOLUME] = soundPrefs.meditation.noiseVolume.coerceIn(0f, 2f)
             prefs[Keys.CALM_SOUND_MEDITATION_MUTED] = soundPrefs.meditation.muted
         }
     }

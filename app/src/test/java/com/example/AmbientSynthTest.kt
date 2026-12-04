@@ -125,6 +125,41 @@ class AmbientSynthTest {
     }
 
     @Test
+    fun `noise octave shift retunes the noise layer on its own`() {
+        for (noise in listOf(AmbientNoiseType.WHITE, AmbientNoiseType.BROWN)) {
+            fun crossings(noiseOctave: Int): Double {
+                val synth = AmbientSynth(
+                    sampleRate,
+                    AmbientSoundSettings(padsEnabled = false, noiseType = noise, noiseOctaveShift = noiseOctave),
+                    Random(42)
+                )
+                val samples = render(synth, 6)
+                return zeroCrossingRate(samples, samples.size - sampleRate, samples.size)
+            }
+            val low = crossings(-2)
+            val high = crossings(2)
+            assertTrue("$noise should deepen with its own octave: $low vs $high", low < high)
+        }
+    }
+
+    @Test
+    fun `noise volume scales the noise level and zero is silent`() {
+        fun levelFor(volume: Float): Double {
+            val synth = AmbientSynth(
+                sampleRate,
+                AmbientSoundSettings(padsEnabled = false, noiseType = AmbientNoiseType.BROWN, noiseVolume = volume),
+                Random(42)
+            )
+            val samples = render(synth, 6)
+            return meanAbs(samples, samples.size - sampleRate, samples.size)
+        }
+        val quiet = levelFor(0.5f)
+        val loud = levelFor(2f)
+        assertTrue("double volume ($loud) should clearly exceed half volume ($quiet)", loud > quiet * 2)
+        assertEquals(0.0, levelFor(0f), 0.0)
+    }
+
+    @Test
     fun `pads remain audible beneath each noise layer`() {
         for (noise in listOf(AmbientNoiseType.WHITE, AmbientNoiseType.BROWN)) {
             val withPads = render(AmbientSynth(sampleRate, AmbientSoundSettings(noiseType = noise), Random(42)), 6)

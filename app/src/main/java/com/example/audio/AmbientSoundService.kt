@@ -55,7 +55,9 @@ class AmbientSoundService : Service() {
                 val settings = AmbientSoundSettings(
                     padsEnabled = intent.getBooleanExtra(EXTRA_PADS_ENABLED, true),
                     noiseType = parseEnum(intent.getStringExtra(EXTRA_NOISE_TYPE), AmbientNoiseType.BROWN),
-                    octaveShift = intent.getIntExtra(EXTRA_OCTAVE_SHIFT, 0).coerceIn(-2, 2)
+                    octaveShift = intent.getIntExtra(EXTRA_OCTAVE_SHIFT, 0).coerceIn(-2, 2),
+                    noiseOctaveShift = intent.getIntExtra(EXTRA_NOISE_OCTAVE_SHIFT, 0).coerceIn(-2, 2),
+                    noiseVolume = intent.getFloatExtra(EXTRA_NOISE_VOLUME, 1f).coerceIn(0f, 2f)
                 )
                 startInForeground()
                 ensurePlaying(settings)
@@ -220,6 +222,8 @@ class AmbientSoundService : Service() {
         private const val EXTRA_PADS_ENABLED = "extra_pads_enabled"
         private const val EXTRA_NOISE_TYPE = "extra_noise_type"
         private const val EXTRA_OCTAVE_SHIFT = "extra_octave_shift"
+        private const val EXTRA_NOISE_OCTAVE_SHIFT = "extra_noise_octave_shift"
+        private const val EXTRA_NOISE_VOLUME = "extra_noise_volume"
         private const val TAG = "AmbientSoundService"
         private const val CHANNEL_ID = "nepho_ambient_sound"
         private const val NOTIFICATION_ID = 0x50AD
@@ -264,6 +268,8 @@ class AmbientSoundService : Service() {
                 .putExtra(EXTRA_PADS_ENABLED, settings.padsEnabled)
                 .putExtra(EXTRA_NOISE_TYPE, settings.noiseType.name)
                 .putExtra(EXTRA_OCTAVE_SHIFT, settings.octaveShift.coerceIn(-2, 2))
+                .putExtra(EXTRA_NOISE_OCTAVE_SHIFT, settings.noiseOctaveShift.coerceIn(-2, 2))
+                .putExtra(EXTRA_NOISE_VOLUME, settings.noiseVolume.coerceIn(0f, 2f))
 
         private fun startIntent(context: Context, intent: Intent) {
             runCatching { ContextCompat.startForegroundService(context, intent) }

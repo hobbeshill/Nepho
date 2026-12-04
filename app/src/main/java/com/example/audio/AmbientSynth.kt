@@ -13,7 +13,8 @@ import java.util.concurrent.ArrayBlockingQueue
  * Pure-Kotlin streaming synthesizer for Nepho's deep ambient soundscape.
  *
  * Renders slowly breathing pad chords optionally layered with softened white or
- * brown noise. The octave setting changes both the pad pitch and noise spectrum.
+ * brown noise. The octave setting changes both the pad pitch and noise spectrum;
+ * the noise layer additionally has its own octave shift and volume.
  * All level and chord changes are smoothed per-sample, so settings can be updated
  * live without clicks. Contains no Android dependencies and is fully unit-testable;
  * [AmbientSoundService] feeds its output into an [android.media.AudioTrack].
@@ -90,10 +91,11 @@ class AmbientSynth(
             touchPads.add(TouchPad(frequencies, 0.13 + request.intensity * 0.06 + (1 - request.y) * 0.02))
         }
         val breatheStep = 2.0 * PI * BREATHE_HZ / sampleRate
-        val multiplier = appliedSettings.frequencyMultiplier
-        val whiteCoeff = filterCoeff(600.0 * multiplier)
-        val brownCoeff = filterCoeff(90.0 * multiplier)
-        val dcCoeff = filterCoeff(18.0)
+        val noiseMultiplier = appliedSettings.noiseFrequencyMultiplier
+        val whiteCoeff = filterCoeff(600.0 * noiseMultiplier)
+        val brownCoeff = filterCoeff(90.0 * noiseMultiplier)
+        // DC blocker tracks the noise octave so deep settings stay audible
+        val dcCoeff = filterCoeff(18.0 * noiseMultiplier)
         for (i in buffer.indices) {
             if (framesUntilChordChange-- <= 0) {
                 advanceChord()
@@ -171,10 +173,14 @@ class AmbientSynth(
     private fun padTarget(): Double = if (!appliedSettings.muted && appliedSettings.padsEnabled) PAD_GAIN else 0.0
 
     private fun whiteTarget(): Double =
-        if (!appliedSettings.muted && appliedSettings.noiseType == AmbientNoiseType.WHITE) WHITE_GAIN else 0.0
+        if (!appliedSettings.muted && appliedSettings.noiseType == AmbientNoiseType.WHITE) {
+            WHITE_GAIN * appliedSettings.noiseGain
+        } else 0.0
 
     private fun brownTarget(): Double =
-        if (!appliedSettings.muted && appliedSettings.noiseType == AmbientNoiseType.BROWN) BROWN_GAIN else 0.0
+        if (!appliedSettings.muted && appliedSettings.noiseType == AmbientNoiseType.BROWN) {
+            BROWN_GAIN * appliedSettings.noiseGain
+        } else 0.0
 
     private fun sampleVoice(voice: ChordVoice): Double {
         voice.gain += (voice.targetGain - voice.gain) * chordFadeCoeff
