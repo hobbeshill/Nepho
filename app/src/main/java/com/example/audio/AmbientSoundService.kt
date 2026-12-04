@@ -13,14 +13,17 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
+import android.util.Log
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.R
+import com.example.MainActivity
 import com.example.data.local.AmbientNoiseType
-import com.example.data.local.AmbientPadRegister
 import com.example.data.local.AmbientSoundSettings
-import com.example.data.local.SessionPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,8 +36,7 @@ import kotlinx.coroutines.launch
  * Foreground media-playback service that streams the procedurally generated deep
  * ambient soundscape ([AmbientSynth]) so pads and noise keep playing with the screen
  * off — Nepho doubles as a sleep sound machine. The UI keeps it in sync via [sync];
- * the ongoing notification exposes a stop action that also silences the home
- * soundscape preference.
+ * the ongoing notification opens the app, where sound can be muted.
  */
 class AmbientSoundService : Service() {
 
@@ -42,28 +44,28 @@ class AmbientSoundService : Service() {
     private var synth: AmbientSynth? = null
     private var playbackJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    @Volatile
+    private var currentSettings = AmbientSoundSettings()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> {
-                val appContext = applicationContext
-                // Independent scope: the write must survive this service being destroyed
-                CoroutineScope(Dispatchers.IO).launch {
-                    runCatching { SessionPreferences(appContext).disableHomeAmbience() }
-                }
-                stopSelf()
-                return START_NOT_STICKY
-            }
-            ACTION_START -> {
+            ACTION_START, ACTION_PLAY_PAD -> {
                 val settings = AmbientSoundSettings(
                     padsEnabled = intent.getBooleanExtra(EXTRA_PADS_ENABLED, true),
                     noiseType = parseEnum(intent.getStringExtra(EXTRA_NOISE_TYPE), AmbientNoiseType.BROWN),
-                    padRegister = parseEnum(intent.getStringExtra(EXTRA_PAD_REGISTER), AmbientPadRegister.DEEP)
+                    octaveShift = intent.getIntExtra(EXTRA_OCTAVE_SHIFT, 0).coerceIn(-2, 2)
                 )
                 startInForeground()
                 ensurePlaying(settings)
+                if (intent.action == ACTION_PLAY_PAD) {
+                    synth?.playMeditationPad(
+                        intent.getFloatExtra(EXTRA_X, 0.5f),
+                        intent.getFloatExtra(EXTRA_Y, 0.5f),
+                        intent.getFloatExtra(EXTRA_INTENSITY, 0.25f)
+                    )
+                }
             }
         }
         return START_NOT_STICKY
@@ -87,9 +89,12 @@ class AmbientSoundService : Service() {
     }
 
     private fun ensurePlaying(settings: AmbientSoundSettings) {
-        synth?.let {
-            it.updateSettings(settings)
-            return
+        currentSettings = settings
+        if (playbackJob?.isActive == true) {
+            synth?.let {
+                it.updateSettings(settings)
+                return
+            }
         }
         val newSynth = AmbientSynth(initialSettings = settings)
         synth = newSynth
@@ -100,14 +105,31 @@ class AmbientSoundService : Service() {
                 return@launch
             }
             val buffer = ShortArray(BUFFER_FRAMES)
+            var silentFrames = 0
             try {
-                runCatching { track.play() }
+                track.play()
                 while (isActive) {
                     newSynth.renderInto(buffer)
                     // Blocking write paces the render loop to real time
-                    val written = track.write(buffer, 0, buffer.size)
-                    if (written < 0) break
+                    var offset = 0
+                    while (offset < buffer.size && isActive) {
+                        val written = track.write(buffer, offset, buffer.size - offset)
+                        check(written > 0) { "Ambient audio write failed: $written" }
+                        offset += written
+                    }
+                    silentFrames = if (!newSynth.hasTouchPads && !currentSettings.isAudible) {
+                        silentFrames + buffer.size
+                    } else {
+                        0
+                    }
+                    if (silentFrames >= newSynth.sampleRate * 2) {
+                        stopSelf()
+                        break
+                    }
                 }
+            } catch (error: IllegalStateException) {
+                reportPlaybackFailure(this@AmbientSoundService, error)
+                stopSelf()
             } finally {
                 runCatching { track.stop() }
                 runCatching { track.release() }
@@ -139,10 +161,10 @@ class AmbientSoundService : Service() {
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .setBufferSizeInBytes(maxOf(minBuffer, BUFFER_FRAMES * 4))
                 .build()
-        }.getOrNull()
+        }.onFailure { reportPlaybackFailure(this, it) }.getOrNull()
     }
 
-    private fun buildNotification(): Notification {
+    internal fun buildNotification(): Notification {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
@@ -155,21 +177,21 @@ class AmbientSoundService : Service() {
             }
             manager.createNotificationChannel(channel)
         }
-        val stopIntent = Intent(this, AmbientSoundService::class.java).setAction(ACTION_STOP)
-        val stopPending = PendingIntent.getService(
+        val openIntent = Intent(this, MainActivity::class.java)
+        val openPending = PendingIntent.getActivity(
             this,
             0,
-            stopIntent,
+            openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_nepho_notification)
             .setContentTitle(getString(R.string.ambient_sound_notification_title))
             .setContentText(getString(R.string.ambient_sound_notification_text))
+            .setContentIntent(openPending)
             .setOngoing(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .addAction(0, getString(R.string.ambient_sound_stop), stopPending)
             .build()
     }
 
@@ -191,10 +213,14 @@ class AmbientSoundService : Service() {
 
     companion object {
         private const val ACTION_START = "com.example.audio.action.START_AMBIENCE"
-        private const val ACTION_STOP = "com.example.audio.action.STOP_AMBIENCE"
+        private const val ACTION_PLAY_PAD = "com.example.audio.action.PLAY_PAD"
+        private const val EXTRA_X = "extra_x"
+        private const val EXTRA_Y = "extra_y"
+        private const val EXTRA_INTENSITY = "extra_intensity"
         private const val EXTRA_PADS_ENABLED = "extra_pads_enabled"
         private const val EXTRA_NOISE_TYPE = "extra_noise_type"
-        private const val EXTRA_PAD_REGISTER = "extra_pad_register"
+        private const val EXTRA_OCTAVE_SHIFT = "extra_octave_shift"
+        private const val TAG = "AmbientSoundService"
         private const val CHANNEL_ID = "nepho_ambient_sound"
         private const val NOTIFICATION_ID = 0x50AD
         private const val BUFFER_FRAMES = 2048
@@ -214,12 +240,41 @@ class AmbientSoundService : Service() {
                 context.stopService(Intent(context, AmbientSoundService::class.java))
                 return
             }
-            val intent = Intent(context, AmbientSoundService::class.java)
-                .setAction(ACTION_START)
+            startIntent(context, settingsIntent(context, settings, ACTION_START))
+        }
+
+        fun playMeditationPad(
+            context: Context,
+            settings: AmbientSoundSettings,
+            xFraction: Float,
+            yFraction: Float,
+            intensity: Float
+        ) {
+            if (settings.muted) return
+            val intent = settingsIntent(context, settings, ACTION_PLAY_PAD)
+                .putExtra(EXTRA_X, xFraction)
+                .putExtra(EXTRA_Y, yFraction)
+                .putExtra(EXTRA_INTENSITY, intensity)
+            startIntent(context, intent)
+        }
+
+        private fun settingsIntent(context: Context, settings: AmbientSoundSettings, action: String): Intent =
+            Intent(context, AmbientSoundService::class.java)
+                .setAction(action)
                 .putExtra(EXTRA_PADS_ENABLED, settings.padsEnabled)
                 .putExtra(EXTRA_NOISE_TYPE, settings.noiseType.name)
-                .putExtra(EXTRA_PAD_REGISTER, settings.padRegister.name)
+                .putExtra(EXTRA_OCTAVE_SHIFT, settings.octaveShift.coerceIn(-2, 2))
+
+        private fun startIntent(context: Context, intent: Intent) {
             runCatching { ContextCompat.startForegroundService(context, intent) }
+                .onFailure { reportPlaybackFailure(context, it) }
+        }
+
+        private fun reportPlaybackFailure(context: Context, error: Throwable) {
+            Log.e(TAG, "Unable to play ambient audio", error)
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(context.applicationContext, R.string.ambient_sound_playback_failed, Toast.LENGTH_LONG).show()
+            }
         }
     }
 }

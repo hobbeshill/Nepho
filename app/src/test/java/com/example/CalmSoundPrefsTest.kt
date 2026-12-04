@@ -3,18 +3,22 @@ package com.example
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AmbientNoiseType
-import com.example.data.local.AmbientPadRegister
 import com.example.data.local.AmbientSoundSettings
 import com.example.data.local.CalmSoundPrefs
 import com.example.data.local.SessionPreferences
+import com.example.audio.AmbientSoundService
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
+import android.app.Application
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -22,7 +26,42 @@ import org.robolectric.annotation.Config
 class CalmSoundPrefsTest {
 
     @Test
-    fun `calm sound prefs round trip per mode and stop action silences home`() = runTest {
+    fun `meditation bed and touches start the same service with selected sound settings`() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val application = shadowOf(context)
+        val settings = AmbientSoundSettings(octaveShift = 1)
+        AmbientSoundService.sync(context, settings)
+        val bedIntent = application.nextStartedService
+        assertNotNull(bedIntent)
+        assertTrue(bedIntent.getBooleanExtra("extra_pads_enabled", false))
+        assertEquals(1, bedIntent.getIntExtra("extra_octave_shift", 0))
+
+        AmbientSoundService.playMeditationPad(context, settings, 0.3f, 0.7f, 0.5f)
+        val touchIntent = application.nextStartedService
+        assertEquals(bedIntent.component, touchIntent.component)
+        assertEquals("com.example.audio.action.PLAY_PAD", touchIntent.action)
+        assertTrue(touchIntent.getBooleanExtra("extra_pads_enabled", false))
+        assertEquals(1, touchIntent.getIntExtra("extra_octave_shift", 0))
+        assertEquals(0.3f, touchIntent.getFloatExtra("extra_x", 0f), 0.001f)
+
+        AmbientSoundService.playMeditationPad(context, settings.copy(muted = true), 0.3f, 0.7f, 0.5f)
+        assertEquals(null, application.nextStartedService)
+    }
+
+    @Test
+    fun `background notification opens app without playback controls`() {
+        val controller = Robolectric.buildService(AmbientSoundService::class.java).create()
+        try {
+            val notification = controller.get().buildNotification()
+            assertTrue(notification.actions.isNullOrEmpty())
+            assertNotNull(notification.contentIntent)
+        } finally {
+            controller.destroy()
+        }
+    }
+
+    @Test
+    fun `calm sound prefs round trip mute and octave per mode`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = SessionPreferences(context)
 
@@ -30,26 +69,24 @@ class CalmSoundPrefsTest {
             home = AmbientSoundSettings(
                 padsEnabled = false,
                 noiseType = AmbientNoiseType.WHITE,
-                padRegister = AmbientPadRegister.DEEPEST
+                octaveShift = -2,
+                muted = true
             ),
             meditation = AmbientSoundSettings(
                 padsEnabled = true,
                 noiseType = AmbientNoiseType.OFF,
-                padRegister = AmbientPadRegister.LOW
+                octaveShift = 1
             )
         )
         prefs.setCalmSoundPrefs(custom)
         assertEquals(custom, prefs.calmSoundPrefsFlow.first())
-        // Home still audible through noise alone; meditation audible through pads alone
-        assertTrue(custom.home.isAudible)
+        assertFalse(custom.home.isAudible)
         assertTrue(custom.meditation.isAudible)
 
-        prefs.disableHomeAmbience()
-        val silenced = prefs.calmSoundPrefsFlow.first()
-        assertFalse(silenced.home.padsEnabled)
-        assertEquals(AmbientNoiseType.OFF, silenced.home.noiseType)
-        assertFalse(silenced.home.isAudible)
-        // Meditation settings are untouched by the home stop action
-        assertEquals(custom.meditation, silenced.meditation)
+        prefs.setCalmSoundPrefs(custom.copy(home = custom.home.copy(muted = false)))
+        val unmuted = prefs.calmSoundPrefsFlow.first()
+        assertTrue(unmuted.home.isAudible)
+        assertEquals(AmbientNoiseType.WHITE, unmuted.home.noiseType)
+        assertEquals(custom.meditation, unmuted.meditation)
     }
 }

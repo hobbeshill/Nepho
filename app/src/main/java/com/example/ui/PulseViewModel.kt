@@ -140,7 +140,13 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
 
     val calmSoundPrefs: StateFlow<CalmSoundPrefs> =
         repository.sessionPreferences.calmSoundPrefsFlow
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalmSoundPrefs())
+            .stateIn(
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000),
+                CalmSoundPrefs().let {
+                    it.copy(home = it.home.copy(muted = true), meditation = it.meditation.copy(muted = true))
+                }
+            )
 
     val priorityShieldPrefs: StateFlow<PriorityShieldPrefs> =
         repository.sessionPreferences.priorityShieldPrefsFlow

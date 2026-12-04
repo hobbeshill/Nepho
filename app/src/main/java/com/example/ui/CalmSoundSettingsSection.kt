@@ -11,25 +11,28 @@ import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.AmbientNoiseType
-import com.example.data.local.AmbientPadRegister
 import com.example.data.local.AmbientSoundSettings
 import com.example.data.local.CalmSoundPrefs
 import com.example.ui.theme.LocalNephoPalette
+import kotlin.math.roundToInt
 
 /**
  * Soundscape & Sleep Sounds settings embedded inside the Home Layout & Calm Appearance
  * dialog. Offers per-mode (home screen / meditation) controls for the deep ambient pad
- * chords, the white/brown noise layer, and how low the pads are voiced. The home
+ * chords, the noise layer, mute, and the octave of all sounds. The home
  * soundscape keeps playing with the screen off, so Nepho doubles as a sleep sound
  * machine; everything here can also be switched fully off.
  */
@@ -97,6 +100,7 @@ private fun AmbientModeSoundControls(
     testTagPrefix: String,
     onSetSettings: (AmbientSoundSettings) -> Unit
 ) {
+    val octaveLabel = stringResource(R.string.calm_sound_octave_label, settings.octaveShift)
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -105,6 +109,33 @@ private fun AmbientModeSoundControls(
             text = header,
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface
+        )
+
+        Text(
+            text = octaveLabel,
+            style = MaterialTheme.typography.labelMedium
+        )
+        Text(
+            text = stringResource(R.string.calm_sound_octave_desc),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Slider(
+            value = settings.octaveShift.coerceIn(-2, 2).toFloat(),
+            onValueChange = { onSetSettings(settings.copy(octaveShift = it.roundToInt())) },
+            valueRange = -2f..2f,
+            steps = 3,
+            modifier = Modifier
+                .semantics { contentDescription = octaveLabel }
+                .testTag("${testTagPrefix}_octave_slider")
+        )
+
+        CalmEffectToggleRow(
+            title = stringResource(R.string.calm_sound_mute_label),
+            subtitle = stringResource(R.string.calm_sound_mute_desc),
+            checked = settings.muted,
+            testTag = "${testTagPrefix}_mute_switch",
+            onCheckedChange = { onSetSettings(settings.copy(muted = it)) }
         )
 
         CalmEffectToggleRow(
@@ -129,24 +160,6 @@ private fun AmbientModeSoundControls(
                     selected = settings.noiseType == noise,
                     testTag = "${testTagPrefix}_noise_${noise.name.lowercase()}",
                     onClick = { onSetSettings(settings.copy(noiseType = noise)) }
-                )
-            }
-        }
-
-        CalmSelectorGroup(
-            title = stringResource(R.string.calm_sound_register_label)
-        ) {
-            AmbientPadRegister.entries.forEach { register ->
-                val labelRes = when (register) {
-                    AmbientPadRegister.LOW -> R.string.calm_sound_register_low
-                    AmbientPadRegister.DEEP -> R.string.calm_sound_register_deep
-                    AmbientPadRegister.DEEPEST -> R.string.calm_sound_register_deepest
-                }
-                CalmOptionPill(
-                    label = stringResource(labelRes),
-                    selected = settings.padRegister == register,
-                    testTag = "${testTagPrefix}_register_${register.name.lowercase()}",
-                    onClick = { onSetSettings(settings.copy(padRegister = register)) }
                 )
             }
         }

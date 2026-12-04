@@ -70,17 +70,17 @@ private const val MAX_WAVES = 14
  */
 @Composable
 fun MeditationScreen(
-    soundEngine: CalmSoundEngine,
     soundSettings: AmbientSoundSettings,
     muted: Boolean,
     onToggleMuted: () -> Unit,
     onClose: () -> Unit,
+    onPadTouch: (Float, Float, Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onClose)
 
-    val currentMuted = rememberUpdatedState(muted)
-    val currentRegister = rememberUpdatedState(soundSettings.padRegister)
+    val currentMuted = rememberUpdatedState(muted || soundSettings.muted)
+    val currentPadTouch = rememberUpdatedState(onPadTouch)
 
     var nowSeconds by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
@@ -126,7 +126,7 @@ fun MeditationScreen(
             .zIndex(10f)
             .background(deepWater)
             .testTag("meditation_screen")
-            .pointerInput(soundEngine) {
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
@@ -134,11 +134,10 @@ fun MeditationScreen(
                     val height = size.height.coerceAtLeast(1).toFloat()
                     currentSpawnWave.value(down.position, 1f)
                     if (!currentMuted.value) {
-                        soundEngine.playMeditationPad(
-                            xFraction = down.position.x / width,
-                            yFraction = down.position.y / height,
-                            intensity = 0.25f,
-                            register = currentRegister.value
+                        currentPadTouch.value(
+                            down.position.x / width,
+                            down.position.y / height,
+                            0.25f
                         )
                     }
                     var lastPosition = down.position
@@ -153,16 +152,15 @@ fun MeditationScreen(
                         travel += distance
                         val dtMs = (change.uptimeMillis - lastUptime).coerceAtLeast(1L)
                         val speedPxPerMs = distance / dtMs
-                        if (travel >= 56f && change.uptimeMillis - lastSoundUptime >= 110L) {
+                        if (travel >= 56f && change.uptimeMillis - lastSoundUptime >= 650L) {
                             // Finger speed shapes the swell: slow drifts whisper, quick strokes shimmer
                             val intensity = (speedPxPerMs / 2.5f).coerceIn(0.15f, 1f)
                             currentSpawnWave.value(change.position, 0.5f + intensity)
                             if (!currentMuted.value) {
-                                soundEngine.playMeditationPad(
-                                    xFraction = change.position.x / width,
-                                    yFraction = change.position.y / height,
-                                    intensity = intensity,
-                                    register = currentRegister.value
+                                currentPadTouch.value(
+                                    change.position.x / width,
+                                    change.position.y / height,
+                                    intensity
                                 )
                             }
                             travel = 0f

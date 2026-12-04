@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.pow
 
 data class StoredWeatherPrefs(
     val locationName: String = "",
@@ -101,22 +103,23 @@ enum class AmbientNoiseType {
     BROWN
 }
 
-/** How deep the ambient pads are voiced; each step shifts every chord down an octave. */
-enum class AmbientPadRegister(val frequencyMultiplier: Float) {
-    LOW(1f),
-    DEEP(0.5f),
-    DEEPEST(0.25f)
-}
-
 /** Continuous ambient soundscape settings for a single mode (home screen or meditation). */
 data class AmbientSoundSettings(
     val padsEnabled: Boolean = true,
     val noiseType: AmbientNoiseType = AmbientNoiseType.BROWN,
-    val padRegister: AmbientPadRegister = AmbientPadRegister.DEEP
+    val octaveShift: Int = 0,
+    val muted: Boolean = false
 ) {
+    val frequencyMultiplier: Float
+        get() = 2f.pow(octaveShift.coerceIn(-2, 2))
+
+    /** Pads and touch tones start one octave below the original voicing. */
+    val tonalFrequencyMultiplier: Float
+        get() = 0.5f * frequencyMultiplier
+
     /** True when this mode produces any continuous sound at all. */
     val isAudible: Boolean
-        get() = padsEnabled || noiseType != AmbientNoiseType.OFF
+        get() = !muted && (padsEnabled || noiseType != AmbientNoiseType.OFF)
 }
 
 /** Per-mode ambient soundscape preferences: home screen (sleep sounds) and meditation. */
@@ -239,9 +242,13 @@ class SessionPreferences(private val context: Context) {
         val CALM_SOUND_HOME_PADS_ENABLED = booleanPreferencesKey("calm_sound_home_pads_enabled")
         val CALM_SOUND_HOME_NOISE_TYPE = stringPreferencesKey("calm_sound_home_noise_type")
         val CALM_SOUND_HOME_PAD_REGISTER = stringPreferencesKey("calm_sound_home_pad_register")
+        val CALM_SOUND_HOME_OCTAVE = intPreferencesKey("calm_sound_home_octave")
+        val CALM_SOUND_HOME_MUTED = booleanPreferencesKey("calm_sound_home_muted")
         val CALM_SOUND_MEDITATION_PADS_ENABLED = booleanPreferencesKey("calm_sound_meditation_pads_enabled")
         val CALM_SOUND_MEDITATION_NOISE_TYPE = stringPreferencesKey("calm_sound_meditation_noise_type")
         val CALM_SOUND_MEDITATION_PAD_REGISTER = stringPreferencesKey("calm_sound_meditation_pad_register")
+        val CALM_SOUND_MEDITATION_OCTAVE = intPreferencesKey("calm_sound_meditation_octave")
+        val CALM_SOUND_MEDITATION_MUTED = booleanPreferencesKey("calm_sound_meditation_muted")
         val LAST_AUTO_RESTART_AT = longPreferencesKey("listener_last_auto_restart_at")
         val PRIORITY_SHIELD_ENABLED = booleanPreferencesKey("priority_shield_enabled")
         val PRIORITY_CONTACTS_JSON = stringPreferencesKey("priority_contacts_json")
@@ -354,12 +361,16 @@ class SessionPreferences(private val context: Context) {
             home = AmbientSoundSettings(
                 padsEnabled = prefs[Keys.CALM_SOUND_HOME_PADS_ENABLED] ?: true,
                 noiseType = parseEnum(prefs[Keys.CALM_SOUND_HOME_NOISE_TYPE], AmbientNoiseType.BROWN),
-                padRegister = parseEnum(prefs[Keys.CALM_SOUND_HOME_PAD_REGISTER], AmbientPadRegister.DEEP)
+                octaveShift = (prefs[Keys.CALM_SOUND_HOME_OCTAVE]
+                    ?: legacyOctave(prefs[Keys.CALM_SOUND_HOME_PAD_REGISTER])).coerceIn(-2, 2),
+                muted = prefs[Keys.CALM_SOUND_HOME_MUTED] ?: false
             ),
             meditation = AmbientSoundSettings(
                 padsEnabled = prefs[Keys.CALM_SOUND_MEDITATION_PADS_ENABLED] ?: true,
                 noiseType = parseEnum(prefs[Keys.CALM_SOUND_MEDITATION_NOISE_TYPE], AmbientNoiseType.BROWN),
-                padRegister = parseEnum(prefs[Keys.CALM_SOUND_MEDITATION_PAD_REGISTER], AmbientPadRegister.DEEP)
+                octaveShift = (prefs[Keys.CALM_SOUND_MEDITATION_OCTAVE]
+                    ?: legacyOctave(prefs[Keys.CALM_SOUND_MEDITATION_PAD_REGISTER])).coerceIn(-2, 2),
+                muted = prefs[Keys.CALM_SOUND_MEDITATION_MUTED] ?: false
             )
         )
     }.distinctUntilChanged()
@@ -503,19 +514,19 @@ class SessionPreferences(private val context: Context) {
         context.pulseSessionDataStore.edit { prefs ->
             prefs[Keys.CALM_SOUND_HOME_PADS_ENABLED] = soundPrefs.home.padsEnabled
             prefs[Keys.CALM_SOUND_HOME_NOISE_TYPE] = soundPrefs.home.noiseType.name
-            prefs[Keys.CALM_SOUND_HOME_PAD_REGISTER] = soundPrefs.home.padRegister.name
+            prefs[Keys.CALM_SOUND_HOME_OCTAVE] = soundPrefs.home.octaveShift.coerceIn(-2, 2)
+            prefs[Keys.CALM_SOUND_HOME_MUTED] = soundPrefs.home.muted
             prefs[Keys.CALM_SOUND_MEDITATION_PADS_ENABLED] = soundPrefs.meditation.padsEnabled
             prefs[Keys.CALM_SOUND_MEDITATION_NOISE_TYPE] = soundPrefs.meditation.noiseType.name
-            prefs[Keys.CALM_SOUND_MEDITATION_PAD_REGISTER] = soundPrefs.meditation.padRegister.name
+            prefs[Keys.CALM_SOUND_MEDITATION_OCTAVE] = soundPrefs.meditation.octaveShift.coerceIn(-2, 2)
+            prefs[Keys.CALM_SOUND_MEDITATION_MUTED] = soundPrefs.meditation.muted
         }
     }
 
-    /** Silences the home-screen soundscape; used by the sleep-sound notification's stop action. */
-    suspend fun disableHomeAmbience() {
-        context.pulseSessionDataStore.edit { prefs ->
-            prefs[Keys.CALM_SOUND_HOME_PADS_ENABLED] = false
-            prefs[Keys.CALM_SOUND_HOME_NOISE_TYPE] = AmbientNoiseType.OFF.name
-        }
+    private fun legacyOctave(register: String?): Int = when (register) {
+        "DEEP" -> -1
+        "DEEPEST" -> -2
+        else -> 0
     }
 
     suspend fun ensureSessionOpenedAt(): Long {

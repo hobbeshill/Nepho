@@ -3,6 +3,7 @@ package com.example.ui
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -11,12 +12,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import com.example.data.local.AmbientPadRegister
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
@@ -41,9 +43,9 @@ class CalmSoundEngine {
     private var touchCount = 0
     private var melodicIndex = Random.nextInt(SCALE.size)
 
-    /** Register used to voice the ambient pad chords woven under home-screen touches. */
+    /** Pitch multiplier used by all home-screen interaction sounds. */
     @Volatile
-    var homePadRegister: AmbientPadRegister = AmbientPadRegister.DEEP
+    var homeFrequencyMultiplier: Float = 0.5f
 
     /**
      * Gentle tone for a screen touch. The note wanders softly along the pentatonic
@@ -58,7 +60,7 @@ class CalmSoundEngine {
             else -> 2
         }
         melodicIndex = (melodicIndex + step).coerceIn(0, SCALE.lastIndex)
-        val note = SCALE[melodicIndex]
+        val note = SCALE[melodicIndex] * homeFrequencyMultiplier
         playTone(
             freqs = floatArrayOf(note, note * 2f),
             amps = floatArrayOf(1f, 0.18f),
@@ -75,7 +77,7 @@ class CalmSoundEngine {
     /** Deep ambient pad chord stacked from the same pentatonic scale as the touch tones. */
     fun playPadChord(rootIndex: Int) {
         val root = rootIndex.coerceIn(0, SCALE.lastIndex - 4)
-        val register = homePadRegister.frequencyMultiplier
+        val register = homeFrequencyMultiplier
         playTone(
             freqs = floatArrayOf(
                 SCALE[root] * 0.25f * register,
@@ -84,38 +86,15 @@ class CalmSoundEngine {
                 SCALE[root + 4] * 0.5f * register
             ),
             amps = floatArrayOf(0.7f, 1f, 0.8f, 0.6f),
-            durationSec = 3.4f,
+            durationSec = 14f,
             attackSec = 0.6f,
-            gain = 0.055f
+            gain = 0.10f,
+            releaseSec = 5f
         )
     }
 
-    /**
-     * Deep meditation pad voiced by touch position and finger speed: horizontal
-     * position picks the note from a low pentatonic scale, vertical position blends
-     * in a touch of warmth, and faster drags swell louder — never brighter. All
-     * voicing stays in the bass register (no high notes), shifted by [register].
-     */
-    fun playMeditationPad(
-        xFraction: Float,
-        yFraction: Float,
-        intensity: Float,
-        register: AmbientPadRegister = AmbientPadRegister.DEEP
-    ) {
-        val x = xFraction.coerceIn(0f, 1f)
-        val y = yFraction.coerceIn(0f, 1f)
-        val drive = intensity.coerceIn(0f, 1f)
-        val idx = (x * (MEDITATION_SCALE.size - 1)).toInt().coerceIn(0, MEDITATION_SCALE.lastIndex)
-        val base = MEDITATION_SCALE[idx] * register.frequencyMultiplier
-        // Higher on the screen adds only a whisper of the octave — warmth, not shimmer
-        val warmth = 0.08f + 0.22f * (1f - y)
-        playTone(
-            freqs = floatArrayOf(base * 0.5f, base, base * 2f),
-            amps = floatArrayOf(0.7f, 1f, warmth),
-            durationSec = 3.2f - 1.2f * drive,
-            attackSec = 0.22f,
-            gain = 0.05f + 0.07f * drive
-        )
+    fun silence() {
+        scope.coroutineContext.cancelChildren()
     }
 
     fun release() {
@@ -127,21 +106,29 @@ class CalmSoundEngine {
         amps: FloatArray,
         durationSec: Float,
         attackSec: Float,
-        gain: Float
+        gain: Float,
+        releaseSec: Float = durationSec
     ) {
-        if (activeOneShots.get() >= MAX_CONCURRENT_TONES) return
-        activeOneShots.incrementAndGet()
         scope.launch {
+            if (activeOneShots.incrementAndGet() > MAX_CONCURRENT_TONES) {
+                activeOneShots.decrementAndGet()
+                return@launch
+            }
+            var track: AudioTrack? = null
             try {
-                val samples = renderTone(freqs, amps, durationSec, attackSec, gain)
-                val track = buildStaticTrack(samples) ?: return@launch
-                runCatching { track.play() }
+                val samples = renderTone(freqs, amps, durationSec, attackSec, gain, releaseSec)
+                coroutineContext.ensureActive()
+                track = buildStaticTrack(samples) ?: return@launch
+                coroutineContext.ensureActive()
+                track.play()
                 delay((durationSec * 1000f).toLong() + 150L)
-                runCatching { track.stop() }
-                runCatching { track.release() }
-            } catch (_: Exception) {
-                // Ambience is strictly best-effort; never let audio failures surface
+            } catch (error: IllegalStateException) {
+                Log.e(TAG, "Unable to play interaction sound", error)
             } finally {
+                track?.let {
+                    runCatching { it.stop() }
+                    it.release()
+                }
                 activeOneShots.decrementAndGet()
             }
         }
@@ -152,11 +139,14 @@ class CalmSoundEngine {
         amps: FloatArray,
         durationSec: Float,
         attackSec: Float,
-        gain: Float
+        gain: Float,
+        releaseSec: Float
     ): ShortArray {
         val key = buildString {
             freqs.forEach { append(it); append('|') }
+            amps.forEach { append(it); append('|') }
             append(durationSec); append('|'); append(attackSec); append('|'); append(gain)
+            append('|'); append(releaseSec)
         }
         synchronized(cacheLock) { toneCache[key]?.let { return it } }
 
@@ -171,14 +161,14 @@ class CalmSoundEngine {
                 sample += amps[p] * sin(twoPi * freqs[p] * i / SAMPLE_RATE)
             }
             sample /= ampSum
-            val t = i.toFloat() / frameCount
             val attack = if (i < attackFrames) {
                 val a = i.toFloat() / attackFrames
                 a * a
             } else {
                 1f
             }
-            val envelope = attack * (1f - t).pow(1.7f)
+            val remainingSeconds = (frameCount - i).toFloat() / SAMPLE_RATE
+            val envelope = attack * (remainingSeconds / releaseSec).coerceIn(0f, 1f).pow(1.7f)
             out[i] = (sample * envelope * gain * Short.MAX_VALUE)
                 .toInt()
                 .coerceIn(-32767, 32767)
@@ -210,9 +200,13 @@ class CalmSoundEngine {
                 .setTransferMode(AudioTrack.MODE_STATIC)
                 .setBufferSizeInBytes(samples.size * 2)
                 .build()
-            track.write(samples, 0, samples.size)
+            val written = track.write(samples, 0, samples.size)
+            if (written != samples.size) {
+                track.release()
+                throw IllegalStateException("Audio track wrote $written of ${samples.size} samples")
+            }
             track
-        }.getOrNull()
+        }.onFailure { Log.e(TAG, "Unable to create interaction audio track", it) }.getOrNull()
     }
 
     companion object {
@@ -220,19 +214,12 @@ class CalmSoundEngine {
         internal const val MAX_CONCURRENT_TONES = 8
         internal const val MAX_CACHED_TONES = 48
         internal const val PAD_CHORD_EVERY_N_TOUCHES = 4
+        private const val TAG = "CalmSoundEngine"
 
         /** A-major pentatonic across two octaves: every note blends with every other. */
         internal val SCALE = floatArrayOf(
             220.00f, 246.94f, 277.18f, 329.63f, 369.99f,
             440.00f, 493.88f, 554.37f, 659.26f, 739.99f
-        )
-
-        /**
-         * Low A-major pentatonic octave (A2–F#3) for meditation touch pads; the
-         * register setting shifts it further down, so voicing never turns shrill.
-         */
-        internal val MEDITATION_SCALE = floatArrayOf(
-            110.00f, 123.47f, 138.59f, 164.81f, 185.00f
         )
     }
 }

@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -563,6 +566,7 @@ fun ShadePreferencesDialog(
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun ShadeModeRow(
     title: String,
     subtitle: String,
@@ -650,11 +654,10 @@ private fun ShadeModeRow(
         }
 
         if (isOptedIn) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (onTogglePriority != null) {
                     FilterChip(
@@ -676,36 +679,27 @@ private fun ShadeModeRow(
                         )
                     )
                 }
-                FilterChip(
-                    selected = selectedMode == ShadeMode.SILENT,
-                    onClick = { onSelectMode(ShadeMode.SILENT) },
-                    label = { Text("Silence (Feed Only)") },
-                    modifier = Modifier.testTag("shade_silent_$tagPrefix"),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = palette.accentContainer,
-                        selectedLabelColor = palette.accent
-                    )
+                ShadeModeChip(
+                    label = stringResource(R.string.shade_prefs_silent_chip),
+                    mode = ShadeMode.SILENT,
+                    selectedMode = selectedMode,
+                    tag = "shade_silent_$tagPrefix",
+                    onSelectMode = onSelectMode
                 )
-                FilterChip(
-                    selected = selectedMode == ShadeMode.NEPHO_ALERT,
-                    onClick = { onSelectMode(ShadeMode.NEPHO_ALERT) },
-                    label = { Text("Nepho Alert") },
-                    modifier = Modifier.testTag("shade_alert_$tagPrefix"),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = palette.accentContainer,
-                        selectedLabelColor = palette.accent
-                    )
+                ShadeModeChip(
+                    label = stringResource(R.string.shade_prefs_alert_chip),
+                    mode = ShadeMode.NEPHO_ALERT,
+                    selectedMode = selectedMode,
+                    tag = "shade_alert_$tagPrefix",
+                    onSelectMode = onSelectMode
                 )
                 if (allowBlock) {
-                    FilterChip(
-                        selected = selectedMode == ShadeMode.BLOCKED,
-                        onClick = { onSelectMode(ShadeMode.BLOCKED) },
-                        label = { Text("Block") },
-                        modifier = Modifier.testTag("shade_blocked_$tagPrefix"),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = palette.crimsonContainer,
-                            selectedLabelColor = palette.crimson
-                        )
+                    ShadeModeChip(
+                        label = stringResource(R.string.shade_prefs_blocked_chip),
+                        mode = ShadeMode.BLOCKED,
+                        selectedMode = selectedMode,
+                        tag = "shade_blocked_$tagPrefix",
+                        onSelectMode = onSelectMode
                     )
                 }
             }
@@ -763,6 +757,45 @@ private fun ShadeModeRow(
             )
         }
     }
+}
+
+@Composable
+private fun ShadeModeChip(
+    label: String,
+    mode: ShadeMode,
+    selectedMode: ShadeMode,
+    tag: String,
+    onSelectMode: (ShadeMode) -> Unit
+) {
+    val palette = LocalNephoPalette.current
+    val selected = selectedMode == mode
+    val highlight = if (mode == ShadeMode.BLOCKED) palette.crimson else palette.accent
+
+    FilterChip(
+        selected = selected,
+        onClick = { onSelectMode(mode) },
+        label = { Text(label) },
+        leadingIcon = if (selected) {
+            {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(FilterChipDefaults.IconSize)
+                        .testTag("${tag}_selected")
+                )
+            }
+        } else {
+            null
+        },
+        modifier = Modifier.testTag(tag),
+        border = BorderStroke(1.dp, if (selected) highlight else palette.border),
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = highlight,
+            selectedLabelColor = palette.surface,
+            selectedLeadingIconColor = palette.surface
+        )
+    )
 }
 
 @Composable

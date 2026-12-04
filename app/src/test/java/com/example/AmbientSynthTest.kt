@@ -2,12 +2,16 @@ package com.example
 
 import com.example.audio.AmbientSynth
 import com.example.data.local.AmbientNoiseType
-import com.example.data.local.AmbientPadRegister
 import com.example.data.local.AmbientSoundSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.hypot
+import kotlin.random.Random
 
 class AmbientSynthTest {
 
@@ -60,30 +64,30 @@ class AmbientSynthTest {
         val samples = render(synth, 8)
         val lastSecond = samples.size - sampleRate
         assertTrue("pads should be audible", meanAbs(samples, lastSecond, samples.size) > 100.0)
-        // Deep pads at the default DEEP register never pitch above the bass range
+        // The entire default voicing, including upper chord tones, is lowered an octave.
         val zcr = zeroCrossingRate(samples, lastSecond, samples.size)
-        assertTrue("pads should stay deep, got zcr=$zcr", zcr < 2.0 * 300.0 / sampleRate)
+        assertTrue("pads should stay deep, got zcr=$zcr", zcr < 2.0 * 150.0 / sampleRate)
     }
 
     @Test
     fun `lower register settings lower the pad pitch`() {
-        fun zcrFor(register: AmbientPadRegister): Double {
+        fun zcrFor(octave: Int): Double {
             val synth = AmbientSynth(
                 sampleRate = sampleRate,
                 initialSettings = AmbientSoundSettings(
                     padsEnabled = true,
                     noiseType = AmbientNoiseType.OFF,
-                    padRegister = register
+                    octaveShift = octave
                 )
             )
             val samples = render(synth, 8)
             return zeroCrossingRate(samples, samples.size - sampleRate, samples.size)
         }
-        val low = zcrFor(AmbientPadRegister.LOW)
-        val deep = zcrFor(AmbientPadRegister.DEEP)
-        val deepest = zcrFor(AmbientPadRegister.DEEPEST)
-        assertTrue("DEEP ($deep) should sit below LOW ($low)", deep < low)
-        assertTrue("DEEPEST ($deepest) should sit below DEEP ($deep)", deepest < deep)
+        val high = zcrFor(1)
+        val middle = zcrFor(0)
+        val low = zcrFor(-1)
+        assertTrue("middle ($middle) should sit below high ($high)", middle < high)
+        assertTrue("low ($low) should sit below middle ($middle)", low < middle)
     }
 
     @Test
@@ -98,7 +102,40 @@ class AmbientSynthTest {
         }
         val white = zcrFor(AmbientNoiseType.WHITE)
         val brown = zcrFor(AmbientNoiseType.BROWN)
-        assertTrue("brown ($brown) should cross far less than white ($white)", brown < white / 4.0)
+        assertTrue("brown ($brown) should cross less than white ($white)", brown < white * 0.7)
+    }
+
+    @Test
+    fun `both noises are deepened and follow octave setting`() {
+        for (noise in listOf(AmbientNoiseType.WHITE, AmbientNoiseType.BROWN)) {
+            fun crossings(octave: Int): Double {
+                val synth = AmbientSynth(
+                    sampleRate,
+                    AmbientSoundSettings(padsEnabled = false, noiseType = noise, octaveShift = octave),
+                    Random(42)
+                )
+                val samples = render(synth, 6)
+                return zeroCrossingRate(samples, samples.size - sampleRate, samples.size)
+            }
+            val low = crossings(-1)
+            val high = crossings(1)
+            assertTrue("$noise should get deeper at lower octaves: $low vs $high", low < high)
+            assertTrue("$noise should be softer than unfiltered white noise: $high", high < 0.5)
+        }
+    }
+
+    @Test
+    fun `pads remain audible beneath each noise layer`() {
+        for (noise in listOf(AmbientNoiseType.WHITE, AmbientNoiseType.BROWN)) {
+            val withPads = render(AmbientSynth(sampleRate, AmbientSoundSettings(noiseType = noise), Random(42)), 6)
+            val withoutPads = render(
+                AmbientSynth(sampleRate, AmbientSoundSettings(padsEnabled = false, noiseType = noise), Random(42)), 6
+            )
+            val difference = ShortArray(sampleRate) { i ->
+                (withPads[withPads.size - sampleRate + i] - withoutPads[withoutPads.size - sampleRate + i]).toShort()
+            }
+            assertTrue("$noise should include audible pads", meanAbs(difference, 0, difference.size) > 400)
+        }
     }
 
     @Test
@@ -118,5 +155,81 @@ class AmbientSynthTest {
             "should fade to near silence (was $playingLevel, now $fadedLevel)",
             fadedLevel < playingLevel * 0.05
         )
+    }
+
+    @Test
+    fun `live octave changes retune pads and mute can be reversed`() {
+        val settings = AmbientSoundSettings(noiseType = AmbientNoiseType.OFF, octaveShift = 1)
+        val synth = AmbientSynth(sampleRate, settings)
+        val high = render(synth, 8)
+        synth.updateSettings(settings.copy(octaveShift = -1))
+        val low = render(synth, 10)
+        assertTrue(
+            zeroCrossingRate(low, low.size - sampleRate, low.size) <
+                zeroCrossingRate(high, high.size - sampleRate, high.size)
+        )
+        synth.updateSettings(settings.copy(muted = true))
+        val muted = render(synth, 8)
+        assertTrue(meanAbs(muted, muted.size - sampleRate, muted.size) < 5)
+        synth.updateSettings(settings)
+        val unmuted = render(synth, 5)
+        assertTrue(meanAbs(unmuted, unmuted.size - sampleRate, unmuted.size) > 100)
+    }
+
+    @Test
+    fun `background pads continue through multiple chord changes without touches`() {
+        val synth = AmbientSynth(sampleRate, AmbientSoundSettings(noiseType = AmbientNoiseType.OFF))
+        val samples = render(synth, 95)
+        for (second in 1 until 95) {
+            assertTrue(
+                "background chord should remain audible at second $second",
+                meanAbs(samples, second * sampleRate, (second + 1) * sampleRate) > 200
+            )
+        }
+    }
+
+    @Test
+    fun `touch chords contain multiple notes and sustain over ten seconds with overlapping pads`() {
+        val settings = AmbientSoundSettings(padsEnabled = false, noiseType = AmbientNoiseType.OFF)
+        val synth = AmbientSynth(sampleRate, settings)
+        synth.playMeditationPad(0f, 0.5f, 0.5f)
+        val first = render(synth, 3)
+        fun magnitude(samples: ShortArray, frequency: Double): Double {
+            var real = 0.0
+            var imaginary = 0.0
+            for (i in samples.size - sampleRate until samples.size) {
+                val phase = 2 * PI * frequency * i / sampleRate
+                real += samples[i] * cos(phase)
+                imaginary += samples[i] * sin(phase)
+            }
+            return 2 * hypot(real, imaginary) / sampleRate
+        }
+        for (frequency in listOf(55.0, 69.295, 82.405)) {
+            assertTrue("touch chord should include $frequency Hz", magnitude(first, frequency) > 300)
+        }
+        synth.playMeditationPad(0.3f, 0.5f, 0.5f)
+        val overlap = render(synth, 8)
+        assertTrue("first pad should sustain at eleven seconds", magnitude(overlap, 55.0) > 150)
+        assertTrue("second pad should overlap first", magnitude(overlap, 61.735) > 300)
+        val tail = render(synth, 8)
+        assertEquals(0.0, meanAbs(tail, tail.size - sampleRate, tail.size), 0.0)
+    }
+
+    @Test
+    fun `touch pads follow live octave settings and mute clears their tails`() {
+        val settings = AmbientSoundSettings(padsEnabled = false, noiseType = AmbientNoiseType.OFF)
+        val synth = AmbientSynth(sampleRate, settings)
+        synth.playMeditationPad(0f, 0.5f, 0.5f)
+        val low = render(synth, 3)
+        assertTrue(meanAbs(low, low.size - sampleRate, low.size) > 300)
+        synth.updateSettings(settings.copy(octaveShift = 1))
+        val high = render(synth, 3)
+        assertTrue(
+            zeroCrossingRate(high, high.size - sampleRate, high.size) >
+                zeroCrossingRate(low, low.size - sampleRate, low.size) * 1.5
+        )
+        synth.updateSettings(settings.copy(muted = true))
+        val muted = render(synth, 1)
+        assertEquals(0.0, meanAbs(muted, 0, muted.size), 0.0)
     }
 }

@@ -5,14 +5,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.semantics.SemanticsActions
 import com.example.data.CachedGifAttachment
+import com.example.data.AppShadePreference
 import com.example.data.CaptureOutcome
 import com.example.data.PriorityChannel
 import com.example.data.PriorityContact
@@ -20,8 +25,9 @@ import com.example.data.PriorityShieldPolicy
 import com.example.data.PriorityShieldPrefs
 import com.example.data.PulseNotificationItem
 import com.example.data.SupportedApp
+import com.example.data.ShadeMode
 import com.example.data.local.AmbientNoiseType
-import com.example.data.local.AmbientPadRegister
+import com.example.data.local.AmbientSoundSettings
 import com.example.data.local.CalmAnimationPace
 import com.example.data.local.CalmBackdropStyle
 import com.example.data.local.CalmGlowIntensity
@@ -42,12 +48,16 @@ import com.example.ui.ComposeCaptureDialog
 import com.example.ui.FeedTab
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -58,6 +68,7 @@ import com.example.launcher.LauncherAppCatalog
 import com.example.ui.AlphabeticalAppDrawerSheet
 import com.example.ui.BottomEdgeAppDrawerHandle
 import com.example.ui.CaptureDiagnosticsDialog
+import com.example.ui.CalmSoundSettingsSection
 import com.example.ui.HomeCalendarCard
 import com.example.ui.HomeClockCard
 import com.example.ui.HomeMusicCard
@@ -74,6 +85,7 @@ import com.example.ui.MinimizedClockBar
 import com.example.ui.MinimizedInboxBar
 import com.example.ui.MinimizedMusicBar
 import com.example.ui.MusicServicePickerDialog
+import com.example.ui.MeditationScreen
 import com.example.ui.NephoHeaderTitle
 import com.example.ui.PriorityShieldDialog
 import com.example.ui.PulseTab
@@ -81,6 +93,7 @@ import com.example.ui.QuickAlarmDialog
 import com.example.ui.RestartNephoMenuItem
 import com.example.ui.SoothingQuotesCard
 import com.example.ui.SoothingQuotesCatalog
+import com.example.ui.ShadePreferencesDialog
 import com.example.ui.appDrawerSectionItems
 import com.example.ui.areAllVisibleSectionsMinimized
 import com.example.ui.dismissKeyboardOnOutsideInteraction
@@ -1552,39 +1565,120 @@ class ChromeOsUiTest {
     }
 
     @Test
-    fun `HomeSectionsDialog soundscape section tunes per-mode pads noise and register independently`() {
-        val soundState = mutableStateOf(CalmSoundPrefs())
+    fun `shade mode chips visibly track default and per-app selections independently`() {
+        val defaultMode = mutableStateOf(ShadeMode.SILENT)
+        val appMode = mutableStateOf(ShadeMode.SILENT)
+        val packageName = SupportedApp.GMAIL.packageName
 
         composeRule.setContent {
-            NephoTheme {
-                HomeSectionsDialog(
-                    sections = HomeSectionPrefs(),
-                    onSetSections = {},
-                    onDismiss = {},
-                    soundPrefs = soundState.value,
-                    onSetSoundPrefs = { soundState.value = it }
+            MaterialTheme {
+                ShadePreferencesDialog(
+                    defaultShadeMode = defaultMode.value,
+                    appPreferences = listOf(
+                        AppShadePreference(packageName, "Gmail", true, appMode.value, true)
+                    ),
+                    hasNotificationPermission = true,
+                    onSetDefaultShadeMode = { defaultMode.value = it },
+                    onSetAppOptedIn = { _, _ -> },
+                    onSetAppShadeMode = { pkg, mode ->
+                        assertEquals(packageName, pkg)
+                        appMode.value = mode
+                    },
+                    onOpenSystemNotificationSettings = {},
+                    onRequestNotificationPermission = {},
+                    onDismiss = {}
                 )
             }
         }
 
+        composeRule.onNodeWithTag("shade_silent_default").assertIsSelected()
+        composeRule.onNodeWithTag("shade_silent_default_selected", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("shade_alert_default").performClick().assertIsSelected()
+        composeRule.onNodeWithTag("shade_alert_default_selected", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("shade_silent_default").assertIsNotSelected()
+        composeRule.onNodeWithTag("shade_silent_default_selected", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("shade_silent_$packageName").assertIsSelected()
+
+        composeRule.onNodeWithTag("shade_alert_$packageName").performScrollTo().performClick().assertIsSelected()
+        composeRule.onNodeWithTag("shade_alert_${packageName}_selected", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("shade_silent_$packageName").assertIsNotSelected()
+        composeRule.onNodeWithTag("shade_silent_$packageName").performScrollTo().performClick().assertIsSelected()
+        composeRule.onNodeWithTag("shade_silent_${packageName}_selected", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("shade_alert_$packageName").assertIsNotSelected()
+        composeRule.onNodeWithTag("shade_alert_default").assertIsSelected()
+
+        composeRule.runOnIdle {
+            assertEquals(ShadeMode.NEPHO_ALERT, defaultMode.value)
+            assertEquals(ShadeMode.SILENT, appMode.value)
+        }
+    }
+
+    @Test
+    fun `soundscape settings tune octave and mute independently`() {
+        val soundState = mutableStateOf(CalmSoundPrefs())
+
+        composeRule.setContent {
+            MaterialTheme {
+                CalmSoundSettingsSection(
+                    soundPrefs = soundState.value,
+                    onSetSoundPrefs = { soundState.value = it },
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                )
+            }
+        }
         // Home: pads off, switch noise to white, keep register
         composeRule.onNodeWithTag("calm_sound_home_pads_switch").performScrollTo().performClick()
         composeRule.onNodeWithTag("calm_sound_home_noise_white").performScrollTo().performClick()
-        // Meditation: lower the register to deepest and turn the noise layer off
-        composeRule.onNodeWithTag("calm_sound_meditation_register_deepest").performScrollTo().performClick()
+        composeRule.onNodeWithTag("calm_sound_home_octave_slider").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
+        composeRule.onNodeWithTag("calm_sound_meditation_octave_slider").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(-2f) }
         composeRule.onNodeWithTag("calm_sound_meditation_noise_off").performScrollTo().performClick()
+        composeRule.onNodeWithTag("calm_sound_home_mute_switch").performScrollTo().performClick()
 
         composeRule.runOnIdle {
             assertFalse(soundState.value.home.padsEnabled)
             assertEquals(AmbientNoiseType.WHITE, soundState.value.home.noiseType)
-            assertEquals(AmbientPadRegister.DEEP, soundState.value.home.padRegister)
+            assertEquals(2, soundState.value.home.octaveShift)
             assertTrue(soundState.value.meditation.padsEnabled)
             assertEquals(AmbientNoiseType.OFF, soundState.value.meditation.noiseType)
-            assertEquals(AmbientPadRegister.DEEPEST, soundState.value.meditation.padRegister)
-            // Still audible through white noise at home and pads in meditation
-            assertTrue(soundState.value.home.isAudible)
+            assertEquals(-2, soundState.value.meditation.octaveShift)
+            assertFalse(soundState.value.home.isAudible)
             assertTrue(soundState.value.meditation.isAudible)
         }
+    }
+
+    @Test
+    fun `meditation touch requests a chord unless muted`() {
+        val muted = mutableStateOf(false)
+        val calls = mutableListOf<Triple<Float, Float, Float>>()
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            MaterialTheme {
+                MeditationScreen(
+                    soundSettings = AmbientSoundSettings(octaveShift = 1),
+                    muted = muted.value,
+                    onToggleMuted = { muted.value = !muted.value },
+                    onClose = {},
+                    onPadTouch = { x, y, intensity -> calls.add(Triple(x, y, intensity)) }
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithTag("meditation_screen").performTouchInput { click(center) }
+        composeRule.runOnIdle {
+            assertEquals(1, calls.size)
+            assertEquals(0.5f, calls.single().first, 0.01f)
+            assertEquals(0.5f, calls.single().second, 0.01f)
+        }
+        composeRule.onNodeWithTag("meditation_mute_button").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithTag("meditation_screen").performTouchInput { click(center) }
+        composeRule.runOnIdle { assertEquals(1, calls.size) }
+        composeRule.onNodeWithTag("meditation_mute_button").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithTag("meditation_screen").performTouchInput { swipeRight(durationMillis = 1400) }
+        composeRule.runOnIdle { assertTrue("drifting should layer additional chords", calls.size >= 3) }
     }
 
     @Test
