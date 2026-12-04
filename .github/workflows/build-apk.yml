@@ -34,21 +34,27 @@ jobs:
             yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           fi
 
-      - name: Prepare debug keystore
+      # Updates can only install over an existing install if every release is signed
+      # with the SAME certificate. A persistent keystore must be provided via the
+      # DEBUG_KEYSTORE_BASE64 repository secret (or a committed debug.keystore.base64);
+      # generating a fresh key per run would make every update fail to install with a
+      # signature mismatch ("App not installed").
+      - name: Prepare signing keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -f debug.keystore.base64 ]; then
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+          elif [ -f debug.keystore.base64 ]; then
             base64 --decode debug.keystore.base64 > debug.keystore
-          elif [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+          else
+            echo "::error title=Missing persistent signing key::The DEBUG_KEYSTORE_BASE64 secret is not set. Without a persistent keystore every release would be signed with a new random key, so installed apps can never update in place (signature mismatch)."
+            echo "Fix: generate a keystore once and store it as a repository secret:"
+            echo "  keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US'"
+            echo "  base64 -w0 debug.keystore | gh secret set DEBUG_KEYSTORE_BASE64 --repo ${GITHUB_REPOSITORY}"
+            exit 1
           fi
+          keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey | sed -n '/fingerprint/Ip'
 
       - name: Compute release version
         id: version
@@ -69,6 +75,12 @@ jobs:
 
       - name: Stage APK asset
         run: cp app/build/outputs/apk/debug/app-debug.apk nepho-debug.apk
+
+      # The fingerprint below must be identical across releases or in-place updates will not install
+      - name: Verify APK signing certificate
+        run: |
+          BT="$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -1)"
+          "$BT/apksigner" verify --print-certs nepho-debug.apk | grep -i "certificate SHA-256"
 
       - name: Upload Nepho Debug APK artifact
         uses: actions/upload-artifact@v4

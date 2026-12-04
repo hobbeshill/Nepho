@@ -94,6 +94,37 @@ enum class CalmBackdropStyle {
     OFF
 }
 
+/** Noise colour layered beneath the ambient pads: brown is deepest, white is brightest. */
+enum class AmbientNoiseType {
+    OFF,
+    WHITE,
+    BROWN
+}
+
+/** How deep the ambient pads are voiced; each step shifts every chord down an octave. */
+enum class AmbientPadRegister(val frequencyMultiplier: Float) {
+    LOW(1f),
+    DEEP(0.5f),
+    DEEPEST(0.25f)
+}
+
+/** Continuous ambient soundscape settings for a single mode (home screen or meditation). */
+data class AmbientSoundSettings(
+    val padsEnabled: Boolean = true,
+    val noiseType: AmbientNoiseType = AmbientNoiseType.BROWN,
+    val padRegister: AmbientPadRegister = AmbientPadRegister.DEEP
+) {
+    /** True when this mode produces any continuous sound at all. */
+    val isAudible: Boolean
+        get() = padsEnabled || noiseType != AmbientNoiseType.OFF
+}
+
+/** Per-mode ambient soundscape preferences: home screen (sleep sounds) and meditation. */
+data class CalmSoundPrefs(
+    val home: AmbientSoundSettings = AmbientSoundSettings(),
+    val meditation: AmbientSoundSettings = AmbientSoundSettings()
+)
+
 /** Low-stimulation visual, lighting, and animation preferences; defaults to calm minimalist serenity. */
 data class CalmVisualPrefs(
     val calmPaletteEnabled: Boolean = true,
@@ -205,6 +236,12 @@ class SessionPreferences(private val context: Context) {
         val CALM_STARLIGHT_PARTICLES_ENABLED = booleanPreferencesKey("calm_starlight_particles_enabled")
         val CALM_TOUCH_RIPPLES_ENABLED = booleanPreferencesKey("calm_touch_ripples_enabled")
         val CALM_TOUCH_SOUNDS_ENABLED = booleanPreferencesKey("calm_touch_sounds_enabled")
+        val CALM_SOUND_HOME_PADS_ENABLED = booleanPreferencesKey("calm_sound_home_pads_enabled")
+        val CALM_SOUND_HOME_NOISE_TYPE = stringPreferencesKey("calm_sound_home_noise_type")
+        val CALM_SOUND_HOME_PAD_REGISTER = stringPreferencesKey("calm_sound_home_pad_register")
+        val CALM_SOUND_MEDITATION_PADS_ENABLED = booleanPreferencesKey("calm_sound_meditation_pads_enabled")
+        val CALM_SOUND_MEDITATION_NOISE_TYPE = stringPreferencesKey("calm_sound_meditation_noise_type")
+        val CALM_SOUND_MEDITATION_PAD_REGISTER = stringPreferencesKey("calm_sound_meditation_pad_register")
         val LAST_AUTO_RESTART_AT = longPreferencesKey("listener_last_auto_restart_at")
         val PRIORITY_SHIELD_ENABLED = booleanPreferencesKey("priority_shield_enabled")
         val PRIORITY_CONTACTS_JSON = stringPreferencesKey("priority_contacts_json")
@@ -309,6 +346,21 @@ class SessionPreferences(private val context: Context) {
             starlightParticlesEnabled = prefs[Keys.CALM_STARLIGHT_PARTICLES_ENABLED] ?: true,
             touchRipplesEnabled = prefs[Keys.CALM_TOUCH_RIPPLES_ENABLED] ?: true,
             touchSoundsEnabled = prefs[Keys.CALM_TOUCH_SOUNDS_ENABLED] ?: true
+        )
+    }.distinctUntilChanged()
+
+    val calmSoundPrefsFlow: Flow<CalmSoundPrefs> = context.pulseSessionDataStore.data.map { prefs ->
+        CalmSoundPrefs(
+            home = AmbientSoundSettings(
+                padsEnabled = prefs[Keys.CALM_SOUND_HOME_PADS_ENABLED] ?: true,
+                noiseType = parseEnum(prefs[Keys.CALM_SOUND_HOME_NOISE_TYPE], AmbientNoiseType.BROWN),
+                padRegister = parseEnum(prefs[Keys.CALM_SOUND_HOME_PAD_REGISTER], AmbientPadRegister.DEEP)
+            ),
+            meditation = AmbientSoundSettings(
+                padsEnabled = prefs[Keys.CALM_SOUND_MEDITATION_PADS_ENABLED] ?: true,
+                noiseType = parseEnum(prefs[Keys.CALM_SOUND_MEDITATION_NOISE_TYPE], AmbientNoiseType.BROWN),
+                padRegister = parseEnum(prefs[Keys.CALM_SOUND_MEDITATION_PAD_REGISTER], AmbientPadRegister.DEEP)
+            )
         )
     }.distinctUntilChanged()
 
@@ -444,6 +496,25 @@ class SessionPreferences(private val context: Context) {
             prefs[Keys.CALM_STARLIGHT_PARTICLES_ENABLED] = calmPrefs.starlightParticlesEnabled
             prefs[Keys.CALM_TOUCH_RIPPLES_ENABLED] = calmPrefs.touchRipplesEnabled
             prefs[Keys.CALM_TOUCH_SOUNDS_ENABLED] = calmPrefs.touchSoundsEnabled
+        }
+    }
+
+    suspend fun setCalmSoundPrefs(soundPrefs: CalmSoundPrefs) {
+        context.pulseSessionDataStore.edit { prefs ->
+            prefs[Keys.CALM_SOUND_HOME_PADS_ENABLED] = soundPrefs.home.padsEnabled
+            prefs[Keys.CALM_SOUND_HOME_NOISE_TYPE] = soundPrefs.home.noiseType.name
+            prefs[Keys.CALM_SOUND_HOME_PAD_REGISTER] = soundPrefs.home.padRegister.name
+            prefs[Keys.CALM_SOUND_MEDITATION_PADS_ENABLED] = soundPrefs.meditation.padsEnabled
+            prefs[Keys.CALM_SOUND_MEDITATION_NOISE_TYPE] = soundPrefs.meditation.noiseType.name
+            prefs[Keys.CALM_SOUND_MEDITATION_PAD_REGISTER] = soundPrefs.meditation.padRegister.name
+        }
+    }
+
+    /** Silences the home-screen soundscape; used by the sleep-sound notification's stop action. */
+    suspend fun disableHomeAmbience() {
+        context.pulseSessionDataStore.edit { prefs ->
+            prefs[Keys.CALM_SOUND_HOME_PADS_ENABLED] = false
+            prefs[Keys.CALM_SOUND_HOME_NOISE_TYPE] = AmbientNoiseType.OFF.name
         }
     }
 

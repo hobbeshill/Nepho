@@ -21,16 +21,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -48,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.R
+import com.example.data.local.AmbientSoundSettings
 import kotlin.math.pow
 import kotlin.math.sin
 
@@ -64,25 +62,25 @@ private const val WAVE_LIFETIME_SECONDS = 3.2f
 private const val MAX_WAVES = 14
 
 /**
- * Immersive full-screen meditation session: a constant low drone grounds the space,
- * touches and slow finger drifts voice ambient pads (pitch from position, swell from
- * speed), and every interaction sends soft water waves rippling across the surface.
+ * Immersive full-screen meditation session: a deep ambient pad-and-noise bed (played
+ * by the ambient sound service so it survives the screen turning off) grounds the
+ * space, touches and slow finger drifts voice deep ambient pads (pitch from position,
+ * swell from speed), and every interaction sends soft water waves rippling across
+ * the surface.
  */
 @Composable
 fun MeditationScreen(
     soundEngine: CalmSoundEngine,
+    soundSettings: AmbientSoundSettings,
+    muted: Boolean,
+    onToggleMuted: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onClose)
 
-    var muted by rememberSaveable { mutableStateOf(false) }
     val currentMuted = rememberUpdatedState(muted)
-
-    DisposableEffect(muted) {
-        if (muted) soundEngine.stopDrone() else soundEngine.startDrone()
-        onDispose { soundEngine.stopDrone() }
-    }
+    val currentRegister = rememberUpdatedState(soundSettings.padRegister)
 
     var nowSeconds by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
@@ -139,7 +137,8 @@ fun MeditationScreen(
                         soundEngine.playMeditationPad(
                             xFraction = down.position.x / width,
                             yFraction = down.position.y / height,
-                            intensity = 0.25f
+                            intensity = 0.25f,
+                            register = currentRegister.value
                         )
                     }
                     var lastPosition = down.position
@@ -162,7 +161,8 @@ fun MeditationScreen(
                                 soundEngine.playMeditationPad(
                                     xFraction = change.position.x / width,
                                     yFraction = change.position.y / height,
-                                    intensity = intensity
+                                    intensity = intensity,
+                                    register = currentRegister.value
                                 )
                             }
                             travel = 0f
@@ -287,7 +287,7 @@ fun MeditationScreen(
                 color = waveGlow.copy(alpha = 0.85f)
             )
             IconButton(
-                onClick = { muted = !muted },
+                onClick = onToggleMuted,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .testTag("meditation_mute_button")

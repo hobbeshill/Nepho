@@ -20,10 +20,13 @@ import com.example.data.PriorityShieldPolicy
 import com.example.data.PriorityShieldPrefs
 import com.example.data.PulseNotificationItem
 import com.example.data.SupportedApp
+import com.example.data.local.AmbientNoiseType
+import com.example.data.local.AmbientPadRegister
 import com.example.data.local.CalmAnimationPace
 import com.example.data.local.CalmBackdropStyle
 import com.example.data.local.CalmGlowIntensity
 import com.example.data.local.CalmLightingStyle
+import com.example.data.local.CalmSoundPrefs
 import com.example.data.local.CalmVisualPrefs
 import com.example.data.local.CaptureDiagnosticEntity
 import com.example.data.local.HomeSectionId
@@ -1545,6 +1548,42 @@ class ChromeOsUiTest {
             assertEquals(CalmGlowIntensity.RADIANT, calmState.value.glowIntensity)
             assertEquals(CalmAnimationPace.DRIFT, calmState.value.animationPace)
             assertEquals(CalmBackdropStyle.BREATHING_MIST, calmState.value.backdropStyle)
+        }
+    }
+
+    @Test
+    fun `HomeSectionsDialog soundscape section tunes per-mode pads noise and register independently`() {
+        val soundState = mutableStateOf(CalmSoundPrefs())
+
+        composeRule.setContent {
+            NephoTheme {
+                HomeSectionsDialog(
+                    sections = HomeSectionPrefs(),
+                    onSetSections = {},
+                    onDismiss = {},
+                    soundPrefs = soundState.value,
+                    onSetSoundPrefs = { soundState.value = it }
+                )
+            }
+        }
+
+        // Home: pads off, switch noise to white, keep register
+        composeRule.onNodeWithTag("calm_sound_home_pads_switch").performScrollTo().performClick()
+        composeRule.onNodeWithTag("calm_sound_home_noise_white").performScrollTo().performClick()
+        // Meditation: lower the register to deepest and turn the noise layer off
+        composeRule.onNodeWithTag("calm_sound_meditation_register_deepest").performScrollTo().performClick()
+        composeRule.onNodeWithTag("calm_sound_meditation_noise_off").performScrollTo().performClick()
+
+        composeRule.runOnIdle {
+            assertFalse(soundState.value.home.padsEnabled)
+            assertEquals(AmbientNoiseType.WHITE, soundState.value.home.noiseType)
+            assertEquals(AmbientPadRegister.DEEP, soundState.value.home.padRegister)
+            assertTrue(soundState.value.meditation.padsEnabled)
+            assertEquals(AmbientNoiseType.OFF, soundState.value.meditation.noiseType)
+            assertEquals(AmbientPadRegister.DEEPEST, soundState.value.meditation.padRegister)
+            // Still audible through white noise at home and pads in meditation
+            assertTrue(soundState.value.home.isAudible)
+            assertTrue(soundState.value.meditation.isAudible)
         }
     }
 

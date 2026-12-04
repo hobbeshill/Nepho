@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import com.example.data.local.AmbientPadRegister
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,11 +25,12 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Lightweight procedural audio engine for Nepho's calm soundscape.
+ * Lightweight procedural audio engine for Nepho's calm interaction sounds.
  *
  * Every tone is synthesized in-process (no audio assets): gentle pentatonic touch
- * tones, soft ambient pad chords built from the same scale so everything blends
- * harmonically, and a seamlessly looping low drone for the meditation screen.
+ * tones and soft, deep ambient pad chords built from the same scale so everything
+ * blends harmonically. The continuous pad-and-noise soundscape lives in
+ * [com.example.audio.AmbientSoundService] so it can keep playing with the screen off.
  */
 class CalmSoundEngine {
 
@@ -36,9 +38,12 @@ class CalmSoundEngine {
     private val toneCache = HashMap<String, ShortArray>()
     private val cacheLock = Any()
     private val activeOneShots = AtomicInteger(0)
-    private var droneTrack: AudioTrack? = null
     private var touchCount = 0
     private var melodicIndex = Random.nextInt(SCALE.size)
+
+    /** Register used to voice the ambient pad chords woven under home-screen touches. */
+    @Volatile
+    var homePadRegister: AmbientPadRegister = AmbientPadRegister.DEEP
 
     /**
      * Gentle tone for a screen touch. The note wanders softly along the pentatonic
@@ -67,11 +72,17 @@ class CalmSoundEngine {
         }
     }
 
-    /** Soft ambient pad chord stacked from the same pentatonic scale as the touch tones. */
+    /** Deep ambient pad chord stacked from the same pentatonic scale as the touch tones. */
     fun playPadChord(rootIndex: Int) {
         val root = rootIndex.coerceIn(0, SCALE.lastIndex - 4)
+        val register = homePadRegister.frequencyMultiplier
         playTone(
-            freqs = floatArrayOf(SCALE[root] * 0.5f, SCALE[root], SCALE[root + 2], SCALE[root + 4]),
+            freqs = floatArrayOf(
+                SCALE[root] * 0.25f * register,
+                SCALE[root] * 0.5f * register,
+                SCALE[root + 2] * 0.5f * register,
+                SCALE[root + 4] * 0.5f * register
+            ),
             amps = floatArrayOf(0.7f, 1f, 0.8f, 0.6f),
             durationSec = 3.4f,
             attackSec = 0.6f,
@@ -80,62 +91,34 @@ class CalmSoundEngine {
     }
 
     /**
-     * Meditation pad voiced by touch position and finger speed: horizontal position
-     * picks the note, vertical position picks octave and shimmer, and faster drags
-     * play brighter, shorter swells.
+     * Deep meditation pad voiced by touch position and finger speed: horizontal
+     * position picks the note from a low pentatonic scale, vertical position blends
+     * in a touch of warmth, and faster drags swell louder — never brighter. All
+     * voicing stays in the bass register (no high notes), shifted by [register].
      */
-    fun playMeditationPad(xFraction: Float, yFraction: Float, intensity: Float) {
+    fun playMeditationPad(
+        xFraction: Float,
+        yFraction: Float,
+        intensity: Float,
+        register: AmbientPadRegister = AmbientPadRegister.DEEP
+    ) {
         val x = xFraction.coerceIn(0f, 1f)
         val y = yFraction.coerceIn(0f, 1f)
         val drive = intensity.coerceIn(0f, 1f)
-        val idx = (x * (SCALE.size - 1)).toInt().coerceIn(0, SCALE.lastIndex)
-        val base = SCALE[idx] * (if (y < 0.45f) 2f else 1f)
-        val shimmer = 0.15f + 0.35f * (1f - y)
+        val idx = (x * (MEDITATION_SCALE.size - 1)).toInt().coerceIn(0, MEDITATION_SCALE.lastIndex)
+        val base = MEDITATION_SCALE[idx] * register.frequencyMultiplier
+        // Higher on the screen adds only a whisper of the octave — warmth, not shimmer
+        val warmth = 0.08f + 0.22f * (1f - y)
         playTone(
-            freqs = floatArrayOf(base, base * 2f, base * 3f),
-            amps = floatArrayOf(1f, shimmer, shimmer * 0.3f),
-            durationSec = 2.6f - 1.2f * drive,
-            attackSec = 0.18f,
+            freqs = floatArrayOf(base * 0.5f, base, base * 2f),
+            amps = floatArrayOf(0.7f, 1f, warmth),
+            durationSec = 3.2f - 1.2f * drive,
+            attackSec = 0.22f,
             gain = 0.05f + 0.07f * drive
         )
     }
 
-    /** Starts the constant low meditation drone (A2 + E3 + A3) if not already sounding. */
-    fun startDrone() {
-        scope.launch {
-            synchronized(this@CalmSoundEngine) {
-                if (droneTrack != null) return@launch
-            }
-            val samples = renderLoopingDrone()
-            val track = buildStaticTrack(samples, loop = true) ?: return@launch
-            val shouldPlay = synchronized(this@CalmSoundEngine) {
-                if (droneTrack == null) {
-                    droneTrack = track
-                    true
-                } else {
-                    false
-                }
-            }
-            if (shouldPlay) {
-                runCatching { track.play() }
-            } else {
-                track.release()
-            }
-        }
-    }
-
-    fun stopDrone() {
-        synchronized(this) {
-            droneTrack?.let { track ->
-                runCatching { track.stop() }
-                runCatching { track.release() }
-            }
-            droneTrack = null
-        }
-    }
-
     fun release() {
-        stopDrone()
         scope.cancel()
     }
 
@@ -208,34 +191,7 @@ class CalmSoundEngine {
         return out
     }
 
-    /**
-     * Two-second drone buffer whose partials all complete whole cycles within the
-     * buffer (frequencies are multiples of 0.5 Hz), so looping is perfectly seamless.
-     */
-    private fun renderLoopingDrone(): ShortArray {
-        val frameCount = SAMPLE_RATE * 2
-        val freqs = floatArrayOf(110f, 165f, 220f)
-        val amps = floatArrayOf(1f, 0.5f, 0.35f)
-        val ampSum = amps.sum()
-        val out = ShortArray(frameCount)
-        val twoPi = 2.0 * PI
-        for (i in 0 until frameCount) {
-            var sample = 0.0
-            for (p in freqs.indices) {
-                sample += amps[p] * sin(twoPi * freqs[p] * i / SAMPLE_RATE)
-            }
-            sample /= ampSum
-            // Slow 0.5 Hz breathing tremolo: exactly one cycle per loop, keeping the seam silent
-            val breathe = 0.85 + 0.15 * sin(twoPi * 0.5 * i / SAMPLE_RATE)
-            out[i] = (sample * breathe * DRONE_GAIN * Short.MAX_VALUE)
-                .toInt()
-                .coerceIn(-32767, 32767)
-                .toShort()
-        }
-        return out
-    }
-
-    private fun buildStaticTrack(samples: ShortArray, loop: Boolean = false): AudioTrack? {
+    private fun buildStaticTrack(samples: ShortArray): AudioTrack? {
         return runCatching {
             val track = AudioTrack.Builder()
                 .setAudioAttributes(
@@ -255,9 +211,6 @@ class CalmSoundEngine {
                 .setBufferSizeInBytes(samples.size * 2)
                 .build()
             track.write(samples, 0, samples.size)
-            if (loop) {
-                track.setLoopPoints(0, samples.size, -1)
-            }
             track
         }.getOrNull()
     }
@@ -267,12 +220,19 @@ class CalmSoundEngine {
         internal const val MAX_CONCURRENT_TONES = 8
         internal const val MAX_CACHED_TONES = 48
         internal const val PAD_CHORD_EVERY_N_TOUCHES = 4
-        private const val DRONE_GAIN = 0.07f
 
         /** A-major pentatonic across two octaves: every note blends with every other. */
         internal val SCALE = floatArrayOf(
             220.00f, 246.94f, 277.18f, 329.63f, 369.99f,
             440.00f, 493.88f, 554.37f, 659.26f, 739.99f
+        )
+
+        /**
+         * Low A-major pentatonic octave (A2–F#3) for meditation touch pads; the
+         * register setting shifts it further down, so voicing never turns shrill.
+         */
+        internal val MEDITATION_SCALE = floatArrayOf(
+            110.00f, 123.47f, 138.59f, 164.81f, 185.00f
         )
     }
 }

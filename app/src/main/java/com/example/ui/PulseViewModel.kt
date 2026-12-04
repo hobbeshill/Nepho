@@ -32,6 +32,7 @@ import com.example.data.ShadeMode
 import com.example.data.SupportedApp
 import com.example.data.UndoDismissBatch
 import com.example.data.isNativeReplyActionLabel
+import com.example.data.local.CalmSoundPrefs
 import com.example.data.local.CalmVisualPrefs
 import com.example.data.local.CaptureDiagnosticEntity
 import com.example.data.local.HomeSectionId
@@ -137,6 +138,10 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         repository.sessionPreferences.calmVisualPrefsFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalmVisualPrefs())
 
+    val calmSoundPrefs: StateFlow<CalmSoundPrefs> =
+        repository.sessionPreferences.calmSoundPrefsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalmSoundPrefs())
+
     val priorityShieldPrefs: StateFlow<PriorityShieldPrefs> =
         repository.sessionPreferences.priorityShieldPrefsFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PriorityShieldPrefs())
@@ -187,6 +192,12 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     fun setCalmVisualPrefs(calmPrefs: CalmVisualPrefs) {
         viewModelScope.launch {
             repository.sessionPreferences.setCalmVisualPrefs(calmPrefs)
+        }
+    }
+
+    fun setCalmSoundPrefs(soundPrefs: CalmSoundPrefs) {
+        viewModelScope.launch {
+            repository.sessionPreferences.setCalmSoundPrefs(soundPrefs)
         }
     }
 

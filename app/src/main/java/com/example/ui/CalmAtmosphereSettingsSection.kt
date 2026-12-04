@@ -280,7 +280,7 @@ fun CalmAtmosphereSettingsSection(
 }
 
 @Composable
-private fun CalmEffectToggleRow(
+internal fun CalmEffectToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -324,7 +324,7 @@ private fun CalmEffectToggleRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CalmSelectorGroup(
+internal fun CalmSelectorGroup(
     title: String,
     content: @Composable () -> Unit
 ) {
@@ -348,7 +348,7 @@ private fun CalmSelectorGroup(
 }
 
 @Composable
-private fun CalmOptionPill(
+internal fun CalmOptionPill(
     label: String,
     selected: Boolean,
     testTag: String,

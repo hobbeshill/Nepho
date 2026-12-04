@@ -120,6 +120,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.R
+import com.example.audio.AmbientSoundService
 import com.example.data.PriorityShieldPolicy
 import com.example.data.local.HomeSectionId
 import com.example.data.local.HomeSectionPrefs
@@ -183,6 +184,7 @@ fun NephoApp(
     val preferredMusicApp by viewModel.preferredMusicApp.collectAsStateWithLifecycle()
     val homeSections by viewModel.homeSections.collectAsStateWithLifecycle()
     val calmVisualPrefs by viewModel.calmVisualPrefs.collectAsStateWithLifecycle()
+    val calmSoundPrefs by viewModel.calmSoundPrefs.collectAsStateWithLifecycle()
     val priorityShieldPrefs by viewModel.priorityShieldPrefs.collectAsStateWithLifecycle()
     val isPullingMessages by viewModel.isPullingMessages.collectAsStateWithLifecycle()
     val recentPrioritySuggestions by viewModel.recentPrioritySuggestions.collectAsStateWithLifecycle()
@@ -217,6 +219,7 @@ fun NephoApp(
     var showShortcutDrawer by rememberSaveable { mutableStateOf(false) }
     var showAlphabeticalAppDrawer by rememberSaveable { mutableStateOf(false) }
     var showMeditationScreen by rememberSaveable { mutableStateOf(false) }
+    var meditationMuted by rememberSaveable { mutableStateOf(false) }
     var isAppSearchFocused by remember { mutableStateOf(false) }
     var isStarredSearchFocused by remember { mutableStateOf(false) }
     var isTasksInputFocused by remember { mutableStateOf(false) }
@@ -239,6 +242,24 @@ fun NephoApp(
         dismissKeyboard()
         showShortcutDrawer = false
         showAlphabeticalAppDrawer = true
+    }
+
+    // Keep the ambient soundscape service in sync with the active mode's settings; the
+    // service keeps the deep pads & noise playing with the screen off (sleep sound machine).
+    val activeAmbience = (if (showMeditationScreen) {
+        calmSoundPrefs.meditation.takeUnless { meditationMuted }
+    } else {
+        calmSoundPrefs.home
+    })?.takeIf { it.isAudible }
+    LaunchedEffect(activeAmbience) {
+        AmbientSoundService.sync(context, activeAmbience)
+    }
+    LaunchedEffect(calmSoundPrefs.home.padRegister) {
+        soundEngine.homePadRegister = calmSoundPrefs.home.padRegister
+    }
+    // Every meditation session starts unmuted
+    LaunchedEffect(showMeditationScreen) {
+        if (showMeditationScreen) meditationMuted = false
     }
 
     LaunchedEffect(pendingWidgetThreadId, allNotifications, priorityShieldPrefs) {
@@ -376,6 +397,8 @@ fun NephoApp(
             onDismiss = { showHomeSectionsDialog = false },
             calmPrefs = calmVisualPrefs,
             onSetCalmPrefs = viewModel::setCalmVisualPrefs,
+            soundPrefs = calmSoundPrefs,
+            onSetSoundPrefs = viewModel::setCalmSoundPrefs,
             onResetLayout = viewModel::resetHomeLayout
         )
     }
@@ -1480,6 +1503,9 @@ fun NephoApp(
         if (showMeditationScreen) {
             MeditationScreen(
                 soundEngine = soundEngine,
+                soundSettings = calmSoundPrefs.meditation,
+                muted = meditationMuted,
+                onToggleMuted = { meditationMuted = !meditationMuted },
                 onClose = { showMeditationScreen = false }
             )
         }
