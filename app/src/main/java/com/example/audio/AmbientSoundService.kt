@@ -54,6 +54,7 @@ class AmbientSoundService : Service() {
             ACTION_START, ACTION_PLAY_PAD -> {
                 val settings = AmbientSoundSettings(
                     padsEnabled = intent.getBooleanExtra(EXTRA_PADS_ENABLED, true),
+                    padVolume = intent.getFloatExtra(EXTRA_PAD_VOLUME, 1f).coerceIn(0f, 2f),
                     noiseType = parseEnum(intent.getStringExtra(EXTRA_NOISE_TYPE), AmbientNoiseType.BROWN),
                     octaveShift = intent.getIntExtra(EXTRA_OCTAVE_SHIFT, 0).coerceIn(-2, 2),
                     noiseOctaveShift = intent.getIntExtra(EXTRA_NOISE_OCTAVE_SHIFT, 0).coerceIn(-2, 2),
@@ -220,6 +221,7 @@ class AmbientSoundService : Service() {
         private const val EXTRA_Y = "extra_y"
         private const val EXTRA_INTENSITY = "extra_intensity"
         private const val EXTRA_PADS_ENABLED = "extra_pads_enabled"
+        private const val EXTRA_PAD_VOLUME = "extra_pad_volume"
         private const val EXTRA_NOISE_TYPE = "extra_noise_type"
         private const val EXTRA_OCTAVE_SHIFT = "extra_octave_shift"
         private const val EXTRA_NOISE_OCTAVE_SHIFT = "extra_noise_octave_shift"
@@ -266,6 +268,7 @@ class AmbientSoundService : Service() {
             Intent(context, AmbientSoundService::class.java)
                 .setAction(action)
                 .putExtra(EXTRA_PADS_ENABLED, settings.padsEnabled)
+                .putExtra(EXTRA_PAD_VOLUME, settings.padVolume.coerceIn(0f, 2f))
                 .putExtra(EXTRA_NOISE_TYPE, settings.noiseType.name)
                 .putExtra(EXTRA_OCTAVE_SHIFT, settings.octaveShift.coerceIn(-2, 2))
                 .putExtra(EXTRA_NOISE_OCTAVE_SHIFT, settings.noiseOctaveShift.coerceIn(-2, 2))

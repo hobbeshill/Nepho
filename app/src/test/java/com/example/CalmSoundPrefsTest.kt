@@ -29,11 +29,12 @@ class CalmSoundPrefsTest {
     fun `meditation bed and touches start the same service with selected sound settings`() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val application = shadowOf(context)
-        val settings = AmbientSoundSettings(octaveShift = 1, noiseOctaveShift = -1, noiseVolume = 1.5f)
+        val settings = AmbientSoundSettings(octaveShift = 1, noiseOctaveShift = -1, noiseVolume = 1.5f, padVolume = 0.5f)
         AmbientSoundService.sync(context, settings)
         val bedIntent = application.nextStartedService
         assertNotNull(bedIntent)
         assertTrue(bedIntent.getBooleanExtra("extra_pads_enabled", false))
+        assertEquals(0.5f, bedIntent.getFloatExtra("extra_pad_volume", 1f), 0.001f)
         assertEquals(1, bedIntent.getIntExtra("extra_octave_shift", 0))
         assertEquals(-1, bedIntent.getIntExtra("extra_noise_octave_shift", 0))
         assertEquals(1.5f, bedIntent.getFloatExtra("extra_noise_volume", 1f), 0.001f)
@@ -78,6 +79,7 @@ class CalmSoundPrefsTest {
             ),
             meditation = AmbientSoundSettings(
                 padsEnabled = true,
+                padVolume = 0.75f,
                 noiseType = AmbientNoiseType.OFF,
                 octaveShift = 1,
                 noiseOctaveShift = -1,

@@ -14,7 +14,8 @@ import java.util.concurrent.ArrayBlockingQueue
  *
  * Renders slowly breathing pad chords optionally layered with softened white or
  * brown noise. The octave setting changes both the pad pitch and noise spectrum;
- * the noise layer additionally has its own octave shift and volume.
+ * the pads and the noise layer each have their own independent volume, and the
+ * noise layer additionally has its own octave shift.
  * All level and chord changes are smoothed per-sample, so settings can be updated
  * live without clicks. Contains no Android dependencies and is fully unit-testable;
  * [AmbientSoundService] feeds its output into an [android.media.AudioTrack].
@@ -170,7 +171,10 @@ class AmbientSynth(
         }
     }
 
-    private fun padTarget(): Double = if (!appliedSettings.muted && appliedSettings.padsEnabled) PAD_GAIN else 0.0
+    private fun padTarget(): Double =
+        if (!appliedSettings.muted && appliedSettings.padsEnabled) {
+            PAD_GAIN * appliedSettings.padGain
+        } else 0.0
 
     private fun whiteTarget(): Double =
         if (!appliedSettings.muted && appliedSettings.noiseType == AmbientNoiseType.WHITE) {

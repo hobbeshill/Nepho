@@ -32,8 +32,8 @@ import kotlin.math.roundToInt
 /**
  * Soundscape & Sleep Sounds settings embedded inside the Home Layout & Calm Appearance
  * dialog. Offers per-mode (home screen / meditation) controls for the deep ambient pad
- * chords, the noise layer with its own octave and volume, mute, and the octave of
- * all sounds. The home
+ * chords with their own volume, the noise layer with its own octave and volume,
+ * mute, and the octave of all sounds. The home
  * soundscape keeps playing with the screen off, so Nepho doubles as a sleep sound
  * machine; everything here can also be switched fully off.
  */
@@ -146,6 +146,29 @@ private fun AmbientModeSoundControls(
             testTag = "${testTagPrefix}_pads_switch",
             onCheckedChange = { onSetSettings(settings.copy(padsEnabled = it)) }
         )
+
+        if (settings.padsEnabled) {
+            val padVolumePercent = (settings.padVolume.coerceIn(0f, 2f) * 100).roundToInt()
+            val padVolumeLabel =
+                stringResource(R.string.calm_sound_pad_volume_label, padVolumePercent)
+            Text(
+                text = padVolumeLabel,
+                style = MaterialTheme.typography.labelMedium
+            )
+            Text(
+                text = stringResource(R.string.calm_sound_pad_volume_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Slider(
+                value = settings.padVolume.coerceIn(0f, 2f),
+                onValueChange = { onSetSettings(settings.copy(padVolume = it)) },
+                valueRange = 0f..2f,
+                modifier = Modifier
+                    .semantics { contentDescription = padVolumeLabel }
+                    .testTag("${testTagPrefix}_pad_volume_slider")
+            )
+        }
 
         CalmSelectorGroup(
             title = stringResource(R.string.calm_sound_noise_label)

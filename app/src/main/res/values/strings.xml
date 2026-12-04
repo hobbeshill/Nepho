@@ -461,6 +461,8 @@
     <string name="calm_sound_home_header">Home screen &amp; sleep</string>
     <string name="calm_sound_meditation_header">Meditation session</string>
     <string name="calm_sound_pads_label">Deep ambient pads</string>
+    <string name="calm_sound_pad_volume_label">Pad volume: %1$d%%</string>
+    <string name="calm_sound_pad_volume_desc">Loudness of the ambient pad chords only — the noise layer is unaffected</string>
     <string name="calm_sound_home_pads_desc">Slow, very low chords drifting into one another — keeps playing with the screen off for sleep</string>
     <string name="calm_sound_meditation_pads_desc">Continuous soothing chords, even without touching. Touch the water to layer 14-second pad chords.</string>
     <string name="calm_sound_noise_label">Noise layer</string>
@@ -470,7 +472,7 @@
     <string name="calm_sound_noise_octave_label">Noise octave: %1$d</string>
     <string name="calm_sound_noise_octave_desc">Extra octave shift for the noise layer only, added on top of the all-sound octave. Slide left for deeper noise or right for brighter noise.</string>
     <string name="calm_sound_noise_volume_label">Noise volume: %1$d%%</string>
-    <string name="calm_sound_noise_volume_desc">Loudness of the noise layer relative to the pads, from silent up to double strength</string>
+    <string name="calm_sound_noise_volume_desc">Loudness of the noise layer only — the pad chords are unaffected. Ranges from silent up to double strength.</string>
     <string name="calm_sound_mute_label">Mute all sounds</string>
     <string name="calm_sound_mute_desc">Silence the soundscape and touch sounds without changing their settings</string>
     <string name="calm_sound_octave_label">All sound octaves: %1$d</string>

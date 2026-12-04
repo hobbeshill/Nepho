@@ -160,6 +160,54 @@ class AmbientSynthTest {
     }
 
     @Test
+    fun `pad volume scales the pad level and zero is silent`() {
+        fun levelFor(volume: Float): Double {
+            val synth = AmbientSynth(
+                sampleRate,
+                AmbientSoundSettings(padsEnabled = true, padVolume = volume, noiseType = AmbientNoiseType.OFF)
+            )
+            val samples = render(synth, 8)
+            return meanAbs(samples, samples.size - sampleRate, samples.size)
+        }
+        val quiet = levelFor(0.5f)
+        val loud = levelFor(2f)
+        assertTrue("double volume ($loud) should clearly exceed half volume ($quiet)", loud > quiet * 2)
+        assertEquals(0.0, levelFor(0f), 0.0)
+    }
+
+    @Test
+    fun `noise volume does not change the pad level`() {
+        fun padLevelBeneath(noiseVolume: Float): Double {
+            val quiet = render(
+                AmbientSynth(
+                    sampleRate,
+                    AmbientSoundSettings(padsEnabled = false, noiseType = AmbientNoiseType.BROWN, noiseVolume = noiseVolume),
+                    Random(42)
+                ),
+                6
+            )
+            val withPads = render(
+                AmbientSynth(
+                    sampleRate,
+                    AmbientSoundSettings(padsEnabled = true, noiseType = AmbientNoiseType.BROWN, noiseVolume = noiseVolume),
+                    Random(42)
+                ),
+                6
+            )
+            val difference = ShortArray(sampleRate) { i ->
+                (withPads[withPads.size - sampleRate + i] - quiet[quiet.size - sampleRate + i]).toShort()
+            }
+            return meanAbs(difference, 0, difference.size)
+        }
+        val padsUnderSoftNoise = padLevelBeneath(0.25f)
+        val padsUnderLoudNoise = padLevelBeneath(2f)
+        assertTrue(
+            "pads ($padsUnderLoudNoise) should stay close to their soft-noise level ($padsUnderSoftNoise)",
+            padsUnderLoudNoise > padsUnderSoftNoise * 0.8
+        )
+    }
+
+    @Test
     fun `pads remain audible beneath each noise layer`() {
         for (noise in listOf(AmbientNoiseType.WHITE, AmbientNoiseType.BROWN)) {
             val withPads = render(AmbientSynth(sampleRate, AmbientSoundSettings(noiseType = noise), Random(42)), 6)
