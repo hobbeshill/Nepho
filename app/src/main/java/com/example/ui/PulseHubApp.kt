@@ -219,6 +219,8 @@ fun NephoApp(
     var showWeatherDialog by rememberSaveable { mutableStateOf(false) }
     var showMusicServiceDialog by rememberSaveable { mutableStateOf(false) }
     var showHomeSectionsDialog by rememberSaveable { mutableStateOf(false) }
+    var showHomeSoundDialog by rememberSaveable { mutableStateOf(false) }
+    var showMeditationSoundDialog by rememberSaveable { mutableStateOf(false) }
     var showShortcutDrawer by rememberSaveable { mutableStateOf(false) }
     var showAlphabeticalAppDrawer by rememberSaveable { mutableStateOf(false) }
     var showMeditationScreen by rememberSaveable { mutableStateOf(false) }
@@ -258,8 +260,9 @@ fun NephoApp(
         controller.start()
         onDispose { controller.stop() }
     }
-    LaunchedEffect(calmSoundPrefs.home.tonalFrequencyMultiplier) {
-        soundEngine.homeFrequencyMultiplier = calmSoundPrefs.home.tonalFrequencyMultiplier
+    LaunchedEffect(calmSoundPrefs.home.touchFrequencyMultiplier, calmSoundPrefs.home.touchGain) {
+        soundEngine.homeFrequencyMultiplier = calmSoundPrefs.home.touchFrequencyMultiplier
+        soundEngine.homeGainMultiplier = calmSoundPrefs.home.touchGain
     }
     val modeMuted = if (showMeditationScreen) calmSoundPrefs.meditation.muted else calmSoundPrefs.home.muted
     LaunchedEffect(showMeditationScreen, modeMuted) {
@@ -394,6 +397,24 @@ fun NephoApp(
         )
     }
 
+    if (showHomeSoundDialog) {
+        CalmSoundDialog(
+            mode = CalmSoundMode.HOME,
+            settings = calmSoundPrefs.home,
+            onSetSettings = { viewModel.setCalmSoundPrefs(calmSoundPrefs.copy(home = it)) },
+            onDismiss = { showHomeSoundDialog = false }
+        )
+    }
+
+    if (showMeditationSoundDialog) {
+        CalmSoundDialog(
+            mode = CalmSoundMode.MEDITATION,
+            settings = calmSoundPrefs.meditation,
+            onSetSettings = { viewModel.setCalmSoundPrefs(calmSoundPrefs.copy(meditation = it)) },
+            onDismiss = { showMeditationSoundDialog = false }
+        )
+    }
+
     if (showHomeSectionsDialog) {
         HomeSectionsDialog(
             sections = homeSections,
@@ -401,8 +422,6 @@ fun NephoApp(
             onDismiss = { showHomeSectionsDialog = false },
             calmPrefs = calmVisualPrefs,
             onSetCalmPrefs = viewModel::setCalmVisualPrefs,
-            soundPrefs = calmSoundPrefs,
-            onSetSoundPrefs = viewModel::setCalmSoundPrefs,
             onResetLayout = viewModel::resetHomeLayout
         )
     }
@@ -1045,14 +1064,10 @@ fun NephoApp(
                         },
                         actions = {
                             IconButton(
-                                onClick = {
-                                    viewModel.setCalmSoundPrefs(
-                                        calmSoundPrefs.copy(home = calmSoundPrefs.home.copy(muted = !calmSoundPrefs.home.muted))
-                                    )
-                                },
+                                onClick = { showHomeSoundDialog = true },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .testTag("touch_sounds_mute_button")
+                                    .testTag("home_sound_button")
                             ) {
                                 Icon(
                                     imageVector = if (!calmSoundPrefs.home.muted) {
@@ -1060,13 +1075,7 @@ fun NephoApp(
                                     } else {
                                         Icons.AutoMirrored.Outlined.VolumeOff
                                     },
-                                    contentDescription = stringResource(
-                                        if (!calmSoundPrefs.home.muted) {
-                                            R.string.action_mute_touch_sounds
-                                        } else {
-                                            R.string.action_unmute_touch_sounds
-                                        }
-                                    ),
+                                    contentDescription = stringResource(R.string.action_home_sound_settings),
                                     tint = if (!calmSoundPrefs.home.muted) {
                                         palette.emerald
                                     } else {
@@ -1507,14 +1516,7 @@ fun NephoApp(
         if (showMeditationScreen) {
             MeditationScreen(
                 soundSettings = calmSoundPrefs.meditation,
-                muted = calmSoundPrefs.meditation.muted,
-                onToggleMuted = {
-                    viewModel.setCalmSoundPrefs(
-                        calmSoundPrefs.copy(
-                            meditation = calmSoundPrefs.meditation.copy(muted = !calmSoundPrefs.meditation.muted)
-                        )
-                    )
-                },
+                onOpenSoundMenu = { showMeditationSoundDialog = true },
                 onClose = { showMeditationScreen = false },
                 onPadTouch = { x, y, intensity ->
                     AmbientSoundService.playMeditationPad(context, calmSoundPrefs.meditation, x, y, intensity)

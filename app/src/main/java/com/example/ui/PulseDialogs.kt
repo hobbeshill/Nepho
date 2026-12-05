@@ -72,7 +72,6 @@ import com.example.data.AppShadePreference
 import com.example.data.PulseNotificationItem
 import com.example.data.ShadeMode
 import com.example.data.SupportedApp
-import com.example.data.local.CalmSoundPrefs
 import com.example.data.local.CalmVisualPrefs
 import com.example.data.local.HomeSectionId
 import com.example.data.local.HomeSectionPrefs
@@ -805,8 +804,6 @@ fun HomeSectionsDialog(
     onDismiss: () -> Unit,
     calmPrefs: CalmVisualPrefs = CalmVisualPrefs(),
     onSetCalmPrefs: (CalmVisualPrefs) -> Unit = {},
-    soundPrefs: CalmSoundPrefs = CalmSoundPrefs(),
-    onSetSoundPrefs: (CalmSoundPrefs) -> Unit = {},
     onResetLayout: (() -> Unit)? = null
 ) {
     val palette = LocalNephoPalette.current
@@ -917,11 +914,6 @@ fun HomeSectionsDialog(
                 CalmAtmosphereSettingsSection(
                     calmPrefs = calmPrefs,
                     onSetCalmPrefs = onSetCalmPrefs
-                )
-
-                CalmSoundSettingsSection(
-                    soundPrefs = soundPrefs,
-                    onSetSoundPrefs = onSetSoundPrefs
                 )
             }
         },

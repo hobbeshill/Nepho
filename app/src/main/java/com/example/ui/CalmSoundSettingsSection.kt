@@ -6,13 +6,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,77 +28,78 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.AmbientNoiseType
 import com.example.data.local.AmbientSoundSettings
-import com.example.data.local.CalmSoundPrefs
 import com.example.ui.theme.LocalNephoPalette
 import kotlin.math.roundToInt
 
+/** Which page's sound menu is being shown. */
+enum class CalmSoundMode { HOME, MEDITATION }
+
 /**
- * Soundscape & Sleep Sounds settings embedded inside the Home Layout & Calm Appearance
- * dialog. Offers per-mode (home screen / meditation) controls for the deep ambient pad
- * chords with their own volume, the noise layer with its own octave and volume,
- * mute, and the octave of all sounds. The meditation
- * soundscape keeps playing with the screen off, so Nepho doubles as a sleep sound
- * machine; everything here can also be switched fully off.
+ * Sound menu for a single page (home screen or meditation): mute, plus an individual
+ * octave and volume for every sound on that page — pads, noise layer, and touch sounds.
+ * The meditation soundscape keeps playing with the screen off, so Nepho doubles as a
+ * sleep sound machine.
  */
 @Composable
-fun CalmSoundSettingsSection(
-    soundPrefs: CalmSoundPrefs,
-    onSetSoundPrefs: (CalmSoundPrefs) -> Unit,
-    modifier: Modifier = Modifier
+fun CalmSoundDialog(
+    mode: CalmSoundMode,
+    settings: AmbientSoundSettings,
+    onSetSettings: (AmbientSoundSettings) -> Unit,
+    onDismiss: () -> Unit
 ) {
     val palette = LocalNephoPalette.current
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("calm_sound_settings_section"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        HorizontalDivider(
-            color = palette.border,
-            modifier = Modifier.padding(top = 4.dp)
-        )
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.GraphicEq,
-                contentDescription = null,
-                tint = palette.calmBlue,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = stringResource(R.string.calm_sound_title),
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = palette.accent
-            )
+    val home = mode == CalmSoundMode.HOME
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.GraphicEq,
+                    contentDescription = null,
+                    tint = palette.calmBlue,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = stringResource(
+                        if (home) R.string.calm_sound_home_header else R.string.calm_sound_meditation_header
+                    ),
+                    style = MaterialTheme.typography.titleLarge
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .testTag(if (home) "calm_sound_home_menu" else "calm_sound_meditation_menu")
+            ) {
+                AmbientModeSoundControls(
+                    padsDescription = stringResource(
+                        if (home) R.string.calm_sound_home_pads_desc else R.string.calm_sound_meditation_pads_desc
+                    ),
+                    settings = settings,
+                    testTagPrefix = if (home) "calm_sound_home" else "calm_sound_meditation",
+                    onSetSettings = onSetSettings
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("calm_sound_done_button")
+            ) {
+                Text(stringResource(R.string.action_done))
+            }
         }
-
-        AmbientModeSoundControls(
-            header = stringResource(R.string.calm_sound_home_header),
-            padsDescription = stringResource(R.string.calm_sound_home_pads_desc),
-            settings = soundPrefs.home,
-            testTagPrefix = "calm_sound_home",
-            onSetSettings = { onSetSoundPrefs(soundPrefs.copy(home = it)) }
-        )
-
-        HorizontalDivider(color = palette.border)
-
-        AmbientModeSoundControls(
-            header = stringResource(R.string.calm_sound_meditation_header),
-            padsDescription = stringResource(R.string.calm_sound_meditation_pads_desc),
-            settings = soundPrefs.meditation,
-            testTagPrefix = "calm_sound_meditation",
-            onSetSettings = { onSetSoundPrefs(soundPrefs.copy(meditation = it)) }
-        )
-    }
+    )
 }
 
 @Composable
 private fun AmbientModeSoundControls(
-    header: String,
     padsDescription: String,
     settings: AmbientSoundSettings,
     testTagPrefix: String,
@@ -106,29 +110,14 @@ private fun AmbientModeSoundControls(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(
-            text = header,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface
-        )
-
-        Text(
-            text = octaveLabel,
-            style = MaterialTheme.typography.labelMedium
-        )
-        Text(
-            text = stringResource(R.string.calm_sound_octave_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Slider(
+        SoundSlider(
+            label = octaveLabel,
+            description = stringResource(R.string.calm_sound_octave_desc),
             value = settings.octaveShift.coerceIn(-2, 2).toFloat(),
-            onValueChange = { onSetSettings(settings.copy(octaveShift = it.roundToInt())) },
-            valueRange = -2f..2f,
+            range = -2f..2f,
             steps = 3,
-            modifier = Modifier
-                .semantics { contentDescription = octaveLabel }
-                .testTag("${testTagPrefix}_octave_slider")
+            testTag = "${testTagPrefix}_octave_slider",
+            onValueChange = { onSetSettings(settings.copy(octaveShift = it.roundToInt())) }
         )
 
         CalmEffectToggleRow(
@@ -151,6 +140,17 @@ private fun AmbientModeSoundControls(
             val padVolumePercent = (settings.padVolume.coerceIn(0f, 2f) * 100).roundToInt()
             val padVolumeLabel =
                 stringResource(R.string.calm_sound_pad_volume_label, padVolumePercent)
+            val padOctaveLabel =
+                stringResource(R.string.calm_sound_pad_octave_label, settings.padOctaveShift)
+            SoundSlider(
+                label = padOctaveLabel,
+                description = stringResource(R.string.calm_sound_pad_octave_desc),
+                value = settings.padOctaveShift.coerceIn(-2, 2).toFloat(),
+                range = -2f..2f,
+                steps = 3,
+                testTag = "${testTagPrefix}_pad_octave_slider",
+                onValueChange = { onSetSettings(settings.copy(padOctaveShift = it.roundToInt())) }
+            )
             Text(
                 text = padVolumeLabel,
                 style = MaterialTheme.typography.labelMedium
@@ -169,6 +169,35 @@ private fun AmbientModeSoundControls(
                     .testTag("${testTagPrefix}_pad_volume_slider")
             )
         }
+
+        val touchOctaveLabel =
+            stringResource(R.string.calm_sound_touch_octave_label, settings.touchOctaveShift)
+        val touchVolumeLabel = stringResource(
+            R.string.calm_sound_touch_volume_label,
+            (settings.touchVolume.coerceIn(0f, 2f) * 100).roundToInt()
+        )
+        Text(
+            text = stringResource(R.string.calm_sound_touch_label),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+        )
+        SoundSlider(
+            label = touchOctaveLabel,
+            description = stringResource(R.string.calm_sound_touch_octave_desc),
+            value = settings.touchOctaveShift.coerceIn(-2, 2).toFloat(),
+            range = -2f..2f,
+            steps = 3,
+            testTag = "${testTagPrefix}_touch_octave_slider",
+            onValueChange = { onSetSettings(settings.copy(touchOctaveShift = it.roundToInt())) }
+        )
+        SoundSlider(
+            label = touchVolumeLabel,
+            description = stringResource(R.string.calm_sound_touch_volume_desc),
+            value = settings.touchVolume.coerceIn(0f, 2f),
+            range = 0f..2f,
+            steps = 0,
+            testTag = "${testTagPrefix}_touch_volume_slider",
+            onValueChange = { onSetSettings(settings.copy(touchVolume = it)) }
+        )
 
         CalmSelectorGroup(
             title = stringResource(R.string.calm_sound_noise_label)
@@ -232,4 +261,31 @@ private fun AmbientModeSoundControls(
             )
         }
     }
+}
+
+@Composable
+private fun SoundSlider(
+    label: String,
+    description: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    testTag: String,
+    onValueChange: (Float) -> Unit
+) {
+    Text(text = label, style = MaterialTheme.typography.labelMedium)
+    Text(
+        text = description,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = range,
+        steps = steps,
+        modifier = Modifier
+            .semantics { contentDescription = label }
+            .testTag(testTag)
+    )
 }
