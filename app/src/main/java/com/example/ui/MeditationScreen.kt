@@ -71,15 +71,14 @@ private const val MAX_WAVES = 14
 @Composable
 fun MeditationScreen(
     soundSettings: AmbientSoundSettings,
-    muted: Boolean,
-    onToggleMuted: () -> Unit,
+    onOpenSoundMenu: () -> Unit,
     onClose: () -> Unit,
     onPadTouch: (Float, Float, Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onClose)
 
-    val currentMuted = rememberUpdatedState(muted || soundSettings.muted)
+    val currentMuted = rememberUpdatedState(soundSettings.muted)
     val currentPadTouch = rememberUpdatedState(onPadTouch)
 
     var nowSeconds by remember { mutableFloatStateOf(0f) }
@@ -285,20 +284,18 @@ fun MeditationScreen(
                 color = waveGlow.copy(alpha = 0.85f)
             )
             IconButton(
-                onClick = onToggleMuted,
+                onClick = onOpenSoundMenu,
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .testTag("meditation_mute_button")
+                    .testTag("meditation_sound_button")
             ) {
                 Icon(
-                    imageVector = if (muted) {
+                    imageVector = if (soundSettings.muted) {
                         Icons.AutoMirrored.Outlined.VolumeOff
                     } else {
                         Icons.AutoMirrored.Outlined.VolumeUp
                     },
-                    contentDescription = stringResource(
-                        if (muted) R.string.meditation_unmute else R.string.meditation_mute
-                    ),
+                    contentDescription = stringResource(R.string.meditation_sound_settings),
                     tint = waveGlow.copy(alpha = 0.8f)
                 )
             }

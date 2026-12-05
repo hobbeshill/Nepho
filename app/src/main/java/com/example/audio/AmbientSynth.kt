@@ -120,7 +120,7 @@ class AmbientSynth(
                 sample += noiseState * WHITE_MAKEUP * whiteGain +
                     (brownState - dcState) * BROWN_MAKEUP * brownGain
             }
-            sample += sampleTouchPads(appliedSettings.tonalFrequencyMultiplier)
+            sample += sampleTouchPads(appliedSettings.touchFrequencyMultiplier) * appliedSettings.touchGain
 
             buffer[i] = (tanh(sample) * Short.MAX_VALUE)
                 .toInt()
@@ -158,7 +158,8 @@ class AmbientSynth(
     private fun applyPendingSettings() {
         val next = pendingSettings
         if (next == appliedSettings) return
-        val registerChanged = next.octaveShift != appliedSettings.octaveShift
+        val registerChanged = next.octaveShift != appliedSettings.octaveShift ||
+            next.padOctaveShift != appliedSettings.padOctaveShift
         appliedSettings = next
         if (next.muted) {
             touchPads.clear()

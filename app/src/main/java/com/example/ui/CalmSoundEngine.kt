@@ -47,6 +47,10 @@ class CalmSoundEngine {
     @Volatile
     var homeFrequencyMultiplier: Float = 0.5f
 
+    /** Level multiplier used by all home-screen interaction sounds. */
+    @Volatile
+    var homeGainMultiplier: Float = 1f
+
     /**
      * Gentle tone for a screen touch. The note wanders softly along the pentatonic
      * scale so consecutive touches form a soothing melody; every few touches an
@@ -66,7 +70,7 @@ class CalmSoundEngine {
             amps = floatArrayOf(1f, 0.18f),
             durationSec = 1.4f,
             attackSec = 0.012f,
-            gain = 0.10f
+            gain = 0.10f * homeGainMultiplier
         )
         touchCount += 1
         if (touchCount % PAD_CHORD_EVERY_N_TOUCHES == 0) {
@@ -88,7 +92,7 @@ class CalmSoundEngine {
             amps = floatArrayOf(0.7f, 1f, 0.8f, 0.6f),
             durationSec = 14f,
             attackSec = 0.6f,
-            gain = 0.10f,
+            gain = 0.10f * homeGainMultiplier,
             releaseSec = 5f
         )
     }

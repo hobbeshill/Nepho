@@ -32,7 +32,6 @@ import com.example.data.local.CalmAnimationPace
 import com.example.data.local.CalmBackdropStyle
 import com.example.data.local.CalmGlowIntensity
 import com.example.data.local.CalmLightingStyle
-import com.example.data.local.CalmSoundPrefs
 import com.example.data.local.CalmVisualPrefs
 import com.example.data.local.CaptureDiagnosticEntity
 import com.example.data.local.HomeSectionId
@@ -68,7 +67,8 @@ import com.example.launcher.LauncherAppCatalog
 import com.example.ui.AlphabeticalAppDrawerSheet
 import com.example.ui.BottomEdgeAppDrawerHandle
 import com.example.ui.CaptureDiagnosticsDialog
-import com.example.ui.CalmSoundSettingsSection
+import com.example.ui.CalmSoundDialog
+import com.example.ui.CalmSoundMode
 import com.example.ui.HomeCalendarCard
 import com.example.ui.HomeClockCard
 import com.example.ui.HomeMusicCard
@@ -1614,51 +1614,58 @@ class ChromeOsUiTest {
     }
 
     @Test
-    fun `soundscape settings tune octave and mute independently`() {
-        val soundState = mutableStateOf(CalmSoundPrefs())
+    fun `sound menu tunes every sound by octave and volume for its own page`() {
+        val soundState = mutableStateOf(AmbientSoundSettings())
 
         composeRule.setContent {
             MaterialTheme {
-                CalmSoundSettingsSection(
-                    soundPrefs = soundState.value,
-                    onSetSoundPrefs = { soundState.value = it },
-                    modifier = Modifier.verticalScroll(rememberScrollState())
+                CalmSoundDialog(
+                    mode = CalmSoundMode.HOME,
+                    settings = soundState.value,
+                    onSetSettings = { soundState.value = it },
+                    onDismiss = {}
                 )
             }
         }
-        // Home: pads off, switch noise to white, keep register
-        composeRule.onNodeWithTag("calm_sound_home_pads_switch").performScrollTo().performClick()
         composeRule.onNodeWithTag("calm_sound_home_noise_white").performScrollTo().performClick()
-        composeRule.onNodeWithTag("calm_sound_home_octave_slider").performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
-        composeRule.onNodeWithTag("calm_sound_meditation_octave_slider").performScrollTo()
+        composeRule.onNodeWithTag("calm_sound_home_pad_octave_slider").performScrollTo()
             .performSemanticsAction(SemanticsActions.SetProgress) { it(-2f) }
-        composeRule.onNodeWithTag("calm_sound_meditation_noise_off").performScrollTo().performClick()
+        composeRule.onNodeWithTag("calm_sound_home_pad_volume_slider").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.5f) }
+        composeRule.onNodeWithTag("calm_sound_home_touch_octave_slider").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
+        composeRule.onNodeWithTag("calm_sound_home_touch_volume_slider").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(1.5f) }
+        composeRule.onNodeWithTag("calm_sound_home_noise_octave_slider").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+        composeRule.onNodeWithTag("calm_sound_home_noise_volume_slider").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.25f) }
         composeRule.onNodeWithTag("calm_sound_home_mute_switch").performScrollTo().performClick()
 
         composeRule.runOnIdle {
-            assertFalse(soundState.value.home.padsEnabled)
-            assertEquals(AmbientNoiseType.WHITE, soundState.value.home.noiseType)
-            assertEquals(2, soundState.value.home.octaveShift)
-            assertTrue(soundState.value.meditation.padsEnabled)
-            assertEquals(AmbientNoiseType.OFF, soundState.value.meditation.noiseType)
-            assertEquals(-2, soundState.value.meditation.octaveShift)
-            assertFalse(soundState.value.home.isAudible)
-            assertTrue(soundState.value.meditation.isAudible)
+            val settings = soundState.value
+            assertEquals(AmbientNoiseType.WHITE, settings.noiseType)
+            assertEquals(-2, settings.padOctaveShift)
+            assertEquals(0.5f, settings.padVolume, 0.01f)
+            assertEquals(2, settings.touchOctaveShift)
+            assertEquals(1.5f, settings.touchVolume, 0.01f)
+            assertEquals(1, settings.noiseOctaveShift)
+            assertEquals(0.25f, settings.noiseVolume, 0.01f)
+            assertFalse(settings.isAudible)
         }
     }
 
     @Test
     fun `meditation touch requests a chord unless muted`() {
-        val muted = mutableStateOf(false)
+        val settings = mutableStateOf(AmbientSoundSettings(octaveShift = 1))
+        var menuOpens = 0
         val calls = mutableListOf<Triple<Float, Float, Float>>()
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
             MaterialTheme {
                 MeditationScreen(
-                    soundSettings = AmbientSoundSettings(octaveShift = 1),
-                    muted = muted.value,
-                    onToggleMuted = { muted.value = !muted.value },
+                    soundSettings = settings.value,
+                    onOpenSoundMenu = { menuOpens++ },
                     onClose = {},
                     onPadTouch = { x, y, intensity -> calls.add(Triple(x, y, intensity)) }
                 )
@@ -1671,11 +1678,13 @@ class ChromeOsUiTest {
             assertEquals(0.5f, calls.single().first, 0.01f)
             assertEquals(0.5f, calls.single().second, 0.01f)
         }
-        composeRule.onNodeWithTag("meditation_mute_button").performClick()
+        composeRule.onNodeWithTag("meditation_sound_button").performClick()
+        composeRule.runOnIdle { assertEquals(1, menuOpens) }
+        settings.value = settings.value.copy(muted = true)
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.onNodeWithTag("meditation_screen").performTouchInput { click(center) }
         composeRule.runOnIdle { assertEquals(1, calls.size) }
-        composeRule.onNodeWithTag("meditation_mute_button").performClick()
+        settings.value = settings.value.copy(muted = false)
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.onNodeWithTag("meditation_screen").performTouchInput { swipeRight(durationMillis = 1400) }
         composeRule.runOnIdle { assertTrue("drifting should layer additional chords", calls.size >= 3) }

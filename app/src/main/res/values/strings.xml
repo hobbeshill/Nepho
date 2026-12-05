@@ -375,8 +375,7 @@
     <!-- Meditation session screen -->
     <string name="meditation_title">Meditation</string>
     <string name="meditation_close">End meditation session</string>
-    <string name="meditation_mute">Mute meditation sound</string>
-    <string name="meditation_unmute">Unmute meditation sound</string>
+    <string name="meditation_sound_settings">Meditation sound settings</string>
     <string name="meditation_hint">Touch the water, or drift a finger slowly across it</string>
     <!-- Feed account sub-grouping -->
     <string name="feed_account_other">Other messages</string>
@@ -454,10 +453,15 @@
     <string name="calm_touch_ripples_desc">Gentle expanding halo on touch and when pulling for messages</string>
     <string name="calm_touch_sounds_label">Soothing touch sounds</string>
     <string name="calm_touch_sounds_desc">Gentle tones on every touch with soft ambient pad chords woven from the same notes</string>
-    <string name="action_mute_touch_sounds">Mute home sounds</string>
-    <string name="action_unmute_touch_sounds">Unmute home sounds</string>
+    <string name="action_home_sound_settings">Home sound settings</string>
     <string name="calm_preview_tap_subtitle">Tap here to test touch ripples • Live starlight &amp; border glow</string>
-    <string name="calm_sound_title">Soundscape &amp; Sleep Sounds</string>
+    <string name="calm_sound_pad_octave_label">Pad octave: %1$d</string>
+    <string name="calm_sound_pad_octave_desc">Extra octave shift for the ambient pads only, added on top of the all-sound octave.</string>
+    <string name="calm_sound_touch_label">Touch sounds</string>
+    <string name="calm_sound_touch_octave_label">Touch octave: %1$d</string>
+    <string name="calm_sound_touch_octave_desc">Extra octave shift for touch tones and touch chords only, added on top of the all-sound octave.</string>
+    <string name="calm_sound_touch_volume_label">Touch volume: %1$d%%</string>
+    <string name="calm_sound_touch_volume_desc">Loudness of touch tones and touch chords only. Ranges from silent up to double strength.</string>
     <string name="calm_sound_home_header">Home screen</string>
     <string name="calm_sound_meditation_header">Meditation session</string>
     <string name="calm_sound_pads_label">Deep ambient pads</string>
@@ -476,7 +480,7 @@
     <string name="calm_sound_mute_label">Mute all sounds</string>
     <string name="calm_sound_mute_desc">Silence the soundscape and touch sounds without changing their settings</string>
     <string name="calm_sound_octave_label">All sound octaves: %1$d</string>
-    <string name="calm_sound_octave_desc">Pads and touch sounds start in a deep bass register. Slide left for deeper sounds or right for higher sounds. Changes background pads, touch chords, touch tones, and noise in this mode.</string>
+    <string name="calm_sound_octave_desc">Pads and touch sounds start in a deep bass register. Slide left for deeper sounds or right for higher sounds. Shifts pads, touch sounds, and noise together; each sound below can then be adjusted on its own.</string>
     <string name="ambient_sound_playback_failed">Nepho couldn’t play ambient audio. Try unmuting again or restart the app.</string>
     <string name="ambient_sound_channel_name">Ambient sleep sounds</string>
     <string name="ambient_sound_notification_title">Nepho ambient sounds</string>
