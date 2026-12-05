@@ -86,6 +86,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -118,9 +119,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
 import com.example.R
 import com.example.audio.AmbientSoundService
+import com.example.audio.AmbientPlaybackController
 import com.example.data.PriorityShieldPolicy
 import com.example.data.local.HomeSectionId
 import com.example.data.local.HomeSectionPrefs
@@ -243,15 +246,17 @@ fun NephoApp(
         showAlphabeticalAppDrawer = true
     }
 
-    // Keep the ambient soundscape service in sync with the active mode's settings; the
-    // service keeps the deep pads & noise playing with the screen off (sleep sound machine).
-    val activeAmbience = (if (showMeditationScreen) {
-        calmSoundPrefs.meditation
-    } else {
-        calmSoundPrefs.home
-    }).takeIf { it.isAudible }
-    LaunchedEffect(showMeditationScreen, activeAmbience) {
-        AmbientSoundService.sync(context, activeAmbience)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(context, lifecycle, calmSoundPrefs, showMeditationScreen) {
+        val controller = AmbientPlaybackController(
+            context = context,
+            lifecycle = lifecycle,
+            settings = if (showMeditationScreen) calmSoundPrefs.meditation else calmSoundPrefs.home,
+            allowBackgroundPlayback = showMeditationScreen,
+            silenceTouchSounds = soundEngine::silence
+        )
+        controller.start()
+        onDispose { controller.stop() }
     }
     LaunchedEffect(calmSoundPrefs.home.tonalFrequencyMultiplier) {
         soundEngine.homeFrequencyMultiplier = calmSoundPrefs.home.tonalFrequencyMultiplier
@@ -1041,8 +1046,8 @@ fun NephoApp(
                         actions = {
                             IconButton(
                                 onClick = {
-                                    viewModel.setCalmVisualPrefs(
-                                        calmVisualPrefs.copy(touchSoundsEnabled = !calmVisualPrefs.touchSoundsEnabled)
+                                    viewModel.setCalmSoundPrefs(
+                                        calmSoundPrefs.copy(home = calmSoundPrefs.home.copy(muted = !calmSoundPrefs.home.muted))
                                     )
                                 },
                                 modifier = Modifier
@@ -1050,19 +1055,19 @@ fun NephoApp(
                                     .testTag("touch_sounds_mute_button")
                             ) {
                                 Icon(
-                                    imageVector = if (calmVisualPrefs.touchSoundsEnabled) {
+                                    imageVector = if (!calmSoundPrefs.home.muted) {
                                         Icons.AutoMirrored.Outlined.VolumeUp
                                     } else {
                                         Icons.AutoMirrored.Outlined.VolumeOff
                                     },
                                     contentDescription = stringResource(
-                                        if (calmVisualPrefs.touchSoundsEnabled) {
+                                        if (!calmSoundPrefs.home.muted) {
                                             R.string.action_mute_touch_sounds
                                         } else {
                                             R.string.action_unmute_touch_sounds
                                         }
                                     ),
-                                    tint = if (calmVisualPrefs.touchSoundsEnabled) {
+                                    tint = if (!calmSoundPrefs.home.muted) {
                                         palette.emerald
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant

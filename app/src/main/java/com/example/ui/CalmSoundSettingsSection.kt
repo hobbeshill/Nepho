@@ -33,7 +33,7 @@ import kotlin.math.roundToInt
  * Soundscape & Sleep Sounds settings embedded inside the Home Layout & Calm Appearance
  * dialog. Offers per-mode (home screen / meditation) controls for the deep ambient pad
  * chords with their own volume, the noise layer with its own octave and volume,
- * mute, and the octave of all sounds. The home
+ * mute, and the octave of all sounds. The meditation
  * soundscape keeps playing with the screen off, so Nepho doubles as a sleep sound
  * machine; everything here can also be switched fully off.
  */

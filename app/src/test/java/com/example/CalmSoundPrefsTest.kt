@@ -1,12 +1,19 @@
 package com.example
 
 import android.content.Context
+import android.content.Intent
+import android.os.Looper
+import android.os.PowerManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AmbientNoiseType
 import com.example.data.local.AmbientSoundSettings
 import com.example.data.local.CalmSoundPrefs
 import com.example.data.local.SessionPreferences
 import com.example.audio.AmbientSoundService
+import com.example.audio.AmbientPlaybackController
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -24,6 +31,95 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class CalmSoundPrefsTest {
+
+    private class PlaybackFixture(meditation: Boolean = false, muted: Boolean = false) : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry(this)
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val settings = AmbientSoundSettings(muted = muted)
+        val requests = mutableListOf<AmbientSoundSettings?>()
+        var silenced = false
+        val powerManager = shadowOf(context.getSystemService(Context.POWER_SERVICE) as PowerManager)
+        val controller = AmbientPlaybackController(
+            context, lifecycle, settings, meditation,
+            silenceTouchSounds = { silenced = true },
+            syncSoundscape = { requests.add(it) }
+        )
+
+        init {
+            powerManager.setIsInteractive(true)
+            lifecycle.currentState = Lifecycle.State.RESUMED
+            controller.start()
+        }
+
+        fun screenOff() {
+            powerManager.setIsInteractive(false)
+            context.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test
+    fun `home ambience stops on pause and resumes only when home is visible`() {
+        val fixture = PlaybackFixture()
+        try {
+            assertEquals(fixture.settings, fixture.requests.last())
+            fixture.lifecycle.currentState = Lifecycle.State.STARTED
+            assertEquals(null, fixture.requests.last())
+            assertTrue(fixture.silenced)
+            fixture.lifecycle.currentState = Lifecycle.State.RESUMED
+            assertEquals(fixture.settings, fixture.requests.last())
+        } finally {
+            fixture.controller.stop()
+        }
+        assertEquals(null, fixture.requests.last())
+    }
+
+    @Test
+    fun `home ambience stops immediately when screen turns off even if activity is resumed`() {
+        val fixture = PlaybackFixture()
+        try {
+            fixture.screenOff()
+            assertEquals(null, fixture.requests.last())
+            assertTrue(fixture.silenced)
+            fixture.lifecycle.currentState = Lifecycle.State.STARTED
+            fixture.powerManager.setIsInteractive(true)
+            fixture.context.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(null, fixture.requests.last())
+            fixture.lifecycle.currentState = Lifecycle.State.RESUMED
+            assertEquals(fixture.settings, fixture.requests.last())
+        } finally {
+            fixture.controller.stop()
+        }
+    }
+
+    @Test
+    fun `muted home never plays on resume or screen wake`() {
+        val fixture = PlaybackFixture(muted = true)
+        try {
+            fixture.screenOff()
+            fixture.lifecycle.currentState = Lifecycle.State.STARTED
+            fixture.powerManager.setIsInteractive(true)
+            fixture.lifecycle.currentState = Lifecycle.State.RESUMED
+            assertTrue(fixture.requests.all { it == null })
+            assertTrue(fixture.silenced)
+        } finally {
+            fixture.controller.stop()
+        }
+    }
+
+    @Test
+    fun `meditation ambience survives screen off background and composition disposal`() {
+        val fixture = PlaybackFixture(meditation = true)
+        try {
+            fixture.screenOff()
+            fixture.lifecycle.currentState = Lifecycle.State.CREATED
+            assertTrue(fixture.requests.all { it == fixture.settings })
+        } finally {
+            fixture.controller.stop()
+        }
+        assertEquals(fixture.settings, fixture.requests.last())
+    }
 
     @Test
     fun `meditation bed and touches start the same service with selected sound settings`() {
