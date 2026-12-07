@@ -103,9 +103,11 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -116,6 +118,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -133,6 +136,7 @@ import com.example.ui.theme.LocalNephoPalette
 import com.example.ui.theme.MonochromeIconColorFilter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -1356,6 +1360,9 @@ fun NephoApp(
                     )
                     .testTag("home_gesture_surface")
             ) {
+                // Faint brand watermark behind all home content
+                NephoLogoWatermark(modifier = Modifier.align(Alignment.Center))
+
                 val allSectionsMinimized = areAllVisibleSectionsMinimized(homeSections)
                 val isFeedEmpty = metrics.totalInWindow == 0
                 val inboxShowingEmptyQuote = homeSections.showInbox &&
@@ -1576,74 +1583,110 @@ fun NephoHeaderTitle(
             .padding(vertical = 2.dp)
             .testTag("top_bar_brand_area")
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Image(
-                painter = painterResource(R.drawable.nepho_mark),
-                contentDescription = stringResource(R.string.app_name),
-                contentScale = ContentScale.Crop,
-                colorFilter = if (calmPrefs.monochromeIcons) MonochromeIconColorFilter else null,
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .alpha(if (calmPrefs.monochromeIcons) 0.88f else 1f)
-                    .testTag("top_bar_nepho_logo")
-            )
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.testTag("top_bar_title")
-            )
-            val versionShape = RoundedCornerShape(6.dp)
-            Surface(
-                shape = versionShape,
-                color = palette.surface,
-                modifier = Modifier
-                    .clip(versionShape)
-                    .calmingLitBorder(
-                        accentColor = palette.accent,
-                        cornerRadius = 6.dp,
-                        strokeWidth = 1.dp,
-                        intensity = CalmBorderIntensity.SUBTLE
+        FitWidthScaleDown {
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.nepho_mark),
+                        contentDescription = stringResource(R.string.app_name),
+                        contentScale = ContentScale.Crop,
+                        colorFilter = if (calmPrefs.monochromeIcons) MonochromeIconColorFilter else null,
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .alpha(if (calmPrefs.monochromeIcons) 0.88f else 1f)
+                            .testTag("top_bar_nepho_logo")
                     )
-            ) {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.testTag("top_bar_title")
+                    )
+                    val versionShape = RoundedCornerShape(6.dp)
+                    Surface(
+                        shape = versionShape,
+                        color = palette.surface,
+                        modifier = Modifier
+                            .clip(versionShape)
+                            .calmingLitBorder(
+                                accentColor = palette.accent,
+                                cornerRadius = 6.dp,
+                                strokeWidth = 1.dp,
+                                intensity = CalmBorderIntensity.SUBTLE
+                            )
+                    ) {
+                        Text(
+                            text = stringResource(R.string.app_version_short, versionName),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.accent,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .testTag("top_bar_version")
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .scale(if (isYellowReconnecting) 0.86f + (0.30f * reconnectingPulse) else 1f)
+                            .alpha(if (isYellowReconnecting) 0.40f + (0.60f * reconnectingPulse) else 1f)
+                            .clip(CircleShape)
+                            .background(healthDotColor)
+                            .semantics { contentDescription = healthDotDescription }
+                            .testTag("top_bar_health_dot")
+                    )
+                }
                 Text(
-                    text = stringResource(R.string.app_version_short, versionName),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.accent,
+                    text = stringResource(R.string.app_header_tagline),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     softWrap = false,
                     modifier = Modifier
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                        .testTag("top_bar_version")
+                        .padding(start = 34.dp)
+                        .testTag("top_bar_tagline")
                 )
             }
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .scale(if (isYellowReconnecting) 0.86f + (0.30f * reconnectingPulse) else 1f)
-                    .alpha(if (isYellowReconnecting) 0.40f + (0.60f * reconnectingPulse) else 1f)
-                    .clip(CircleShape)
-                    .background(healthDotColor)
-                    .semantics { contentDescription = healthDotDescription }
-                    .testTag("top_bar_health_dot")
-            )
         }
-        Text(
-            text = stringResource(R.string.app_header_tagline),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier
-                .padding(start = 34.dp)
-                .testTag("top_bar_tagline")
+    }
+}
+
+/**
+ * Measures its single child at the child's natural width and, when that exceeds the
+ * available width, uniformly scales the child down so nothing is ever clipped or cut off
+ * (used for the app name + version + "mental clarity" tagline in the top bar).
+ */
+@Composable
+private fun FitWidthScaleDown(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val placeable = measurables.first().measure(
+            constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity)
         )
+        val maxWidth = constraints.maxWidth
+        val scale = if (placeable.width > maxWidth && placeable.width > 0) {
+            maxWidth.toFloat() / placeable.width.toFloat()
+        } else {
+            1f
+        }
+        val width = minOf(placeable.width, maxWidth)
+        val height = (placeable.height * scale).roundToInt().coerceAtLeast(1)
+        layout(width, height) {
+            placeable.placeWithLayer(0, 0) {
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = TransformOrigin(0f, 0f)
+            }
+        }
     }
 }
 

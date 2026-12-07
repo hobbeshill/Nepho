@@ -268,6 +268,12 @@ fun MeditationScreen(
                 }
             }
     ) {
+        // Faint brand watermark above the night-water backdrop, behind all controls
+        NephoLogoWatermark(
+            modifier = Modifier.align(Alignment.Center),
+            alpha = 0.05f
+        )
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()

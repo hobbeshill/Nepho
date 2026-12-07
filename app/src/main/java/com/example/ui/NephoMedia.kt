@@ -3,7 +3,10 @@ package com.example.ui
 import android.os.Build
 import android.net.Uri
 import android.util.Log
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -13,9 +16,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -90,4 +96,25 @@ fun NotificationMediaImage(
                 .clip(RoundedCornerShape(12.dp))
         )
     }
+}
+
+/**
+ * Faint Nepho logo watermark drawn behind screen content (home and meditation screens).
+ * Decorative only: never intercepts touches and stays subtle so content remains readable.
+ */
+@Composable
+fun NephoLogoWatermark(
+    modifier: Modifier = Modifier,
+    alpha: Float = 0.07f
+) {
+    Image(
+        painter = painterResource(R.drawable.nepho_logo),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = modifier
+            .fillMaxWidth(0.6f)
+            .aspectRatio(1f)
+            .alpha(alpha)
+            .testTag("nepho_logo_watermark")
+    )
 }
