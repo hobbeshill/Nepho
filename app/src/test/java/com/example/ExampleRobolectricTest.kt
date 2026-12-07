@@ -2010,13 +2010,41 @@ class ExampleRobolectricTest {
                 service.processPostedNotification(repo, sbn, isCatchUp = false, activeSnapshot = listOf(sbn))
             }
 
-            // Verify all system/toast/non-communication notifications were skipped
-            assertEquals(null, repo.getNotificationByKey(gmailUndoSbn.key))
-            assertEquals(null, repo.getNotificationByKey(gmailDeletedSbn.key))
-            assertEquals(null, repo.getNotificationByKey(gmailProgressSbn.key))
-            assertEquals(null, repo.getNotificationByKey(whatsappWebSbn.key))
+            // Verify all system/toast/non-communication notifications stayed out of the Feed.
+            // Shade-blockable ones now keep a hidden FILTERED safety-net record (suppress only
+            // what has been stored); system packages are never shade-blocked, so none is stored.
+            suspend fun assertHiddenFilteredRecord(key: String) {
+                val entity = repo.getNotificationByKey(key)
+                assertNotNull(entity)
+                assertEquals(com.example.data.SOURCE_CHANNEL_FILTERED, entity!!.sourceChannel)
+                assertTrue(entity.isRead)
+                assertFalse(
+                    com.example.notifications.CommunicationMessageFilter.shouldDisplayInFeed(
+                        com.example.data.PulseNotificationItem(
+                            key = entity.key,
+                            notificationId = entity.notificationId,
+                            packageName = entity.packageName,
+                            appLabel = entity.appLabel,
+                            title = entity.title,
+                            body = entity.body,
+                            postTime = entity.postTime,
+                            isRead = entity.isRead,
+                            isDismissed = entity.isDismissed,
+                            canReply = entity.canReply,
+                            secondaryActions = emptyList(),
+                            replies = emptyList(),
+                            urls = emptyList(),
+                            sourceChannel = entity.sourceChannel
+                        )
+                    )
+                )
+            }
+            assertHiddenFilteredRecord(gmailUndoSbn.key)
+            assertHiddenFilteredRecord(gmailDeletedSbn.key)
+            assertHiddenFilteredRecord(gmailProgressSbn.key)
+            assertHiddenFilteredRecord(whatsappWebSbn.key)
             assertEquals(null, repo.getNotificationByKey(systemUiSbn.key))
-            assertEquals(null, repo.getNotificationByKey(utilitySbn.key))
+            assertHiddenFilteredRecord(utilitySbn.key)
 
             // Verify all genuine communication messages were captured
             assertNotNull(repo.getNotificationByKey(realGmailSbn.key))
