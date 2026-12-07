@@ -193,13 +193,13 @@ fun MeditationScreen(
                 drawAuroraRibbons(nowSeconds, auroraColors)
 
                 // Slow breathing moon-glow at the heart of the pond
-                val breath = (sin(nowSeconds * 0.45f) * 0.5f + 0.5f)
-                val glowRadius = size.minDimension * (0.42f + 0.08f * breath)
+                val glowBreath = (sin(nowSeconds * 0.45f) * 0.5f + 0.5f)
+                val glowRadius = size.minDimension * (0.42f + 0.08f * glowBreath)
                 val glowCenter = Offset(size.width * 0.5f, size.height * 0.42f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            waveMist.copy(alpha = 0.10f + 0.06f * breath),
+                            waveMist.copy(alpha = 0.10f + 0.06f * glowBreath),
                             waveMist.copy(alpha = 0.03f),
                             Color.Transparent
                         ),
