@@ -23,6 +23,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -90,6 +91,13 @@ fun MeditationScreen(
             }
         }
     }
+
+    val stars = remember { makeStars(48) }
+    val fireflies = remember { makeFireflies(14) }
+    val auroraColors = remember {
+        listOf(Color(0xFF3FB8A5), Color(0xFF5B7FD6), Color(0xFF8E6FD0))
+    }
+    val breath by remember { derivedStateOf { breathStateAt(nowSeconds) } }
 
     val waves = remember { mutableStateListOf<WaterWave>() }
     val spawnWave: (Offset, Float) -> Unit = { position, strength ->
@@ -181,6 +189,9 @@ fun MeditationScreen(
                     )
                 )
 
+                drawTwinklingStars(stars, nowSeconds, waveGlow)
+                drawAuroraRibbons(nowSeconds, auroraColors)
+
                 // Slow breathing moon-glow at the heart of the pond
                 val breath = (sin(nowSeconds * 0.45f) * 0.5f + 0.5f)
                 val glowRadius = size.minDimension * (0.42f + 0.08f * breath)
@@ -198,6 +209,9 @@ fun MeditationScreen(
                     radius = glowRadius,
                     center = glowCenter
                 )
+
+                drawBreathingOrb(glowCenter, breath, waveGlow, waveMist)
+                drawFireflies(fireflies, nowSeconds, waveGlow)
 
                 // Expanding water waves from touches and drags
                 val maxRadius = size.minDimension * 0.55f
@@ -300,6 +314,23 @@ fun MeditationScreen(
                 )
             }
         }
+
+        Text(
+            text = stringResource(
+                when (breath.stage) {
+                    BreathStage.IN -> R.string.meditation_breathe_in
+                    BreathStage.HOLD -> R.string.meditation_breathe_hold
+                    BreathStage.OUT -> R.string.meditation_breathe_out
+                }
+            ),
+            style = MaterialTheme.typography.titleSmall.copy(letterSpacing = 3.sp),
+            color = waveGlow.copy(alpha = 0.35f + 0.4f * breath.expansion),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .safeDrawingPadding()
+                .padding(bottom = 72.dp)
+                .testTag("meditation_breath_label")
+        )
 
         Text(
             text = stringResource(R.string.meditation_hint),

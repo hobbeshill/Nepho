@@ -315,4 +315,37 @@ class AmbientSynthTest {
         val muted = render(synth, 1)
         assertEquals(0.0, meanAbs(muted, 0, muted.size), 0.0)
     }
+
+    @Test
+    fun `every nature noise type is audible and finite while off is silent`() {
+        for (type in AmbientNoiseType.entries) {
+            val synth = AmbientSynth(
+                sampleRate = sampleRate,
+                initialSettings = AmbientSoundSettings(padsEnabled = false, noiseType = type)
+            )
+            val samples = render(synth, 12)
+            val level = meanAbs(samples, samples.size - 4 * sampleRate, samples.size)
+            if (type == AmbientNoiseType.OFF) {
+                assertEquals("$type", 0.0, level, 0.0)
+            } else {
+                assertTrue("$type should be audible, got $level", level > 50.0)
+                assertTrue("$type should not clip", samples.all { abs(it.toInt()) < 20000 })
+            }
+        }
+    }
+
+    @Test
+    fun `singing bowls strike on their own and stop when muted`() {
+        val settings = AmbientSoundSettings(
+            padsEnabled = false,
+            noiseType = AmbientNoiseType.OFF,
+            bowlsEnabled = true
+        )
+        val synth = AmbientSynth(sampleRate, settings)
+        val rung = render(synth, 6)
+        assertTrue("a bowl should ring shortly after enabling", meanAbs(rung, 3 * sampleRate, rung.size) > 100.0)
+        synth.updateSettings(settings.copy(muted = true))
+        val muted = render(synth, 1)
+        assertEquals(0.0, meanAbs(muted, 0, muted.size), 0.0)
+    }
 }

@@ -61,7 +61,9 @@ class AmbientSoundService : Service() {
                     noiseVolume = intent.getFloatExtra(EXTRA_NOISE_VOLUME, 1f).coerceIn(0f, 2f),
                     padOctaveShift = intent.getIntExtra(EXTRA_PAD_OCTAVE_SHIFT, 0).coerceIn(-2, 2),
                     touchOctaveShift = intent.getIntExtra(EXTRA_TOUCH_OCTAVE_SHIFT, 0).coerceIn(-2, 2),
-                    touchVolume = intent.getFloatExtra(EXTRA_TOUCH_VOLUME, 1f).coerceIn(0f, 2f)
+                    touchVolume = intent.getFloatExtra(EXTRA_TOUCH_VOLUME, 1f).coerceIn(0f, 2f),
+                    bowlsEnabled = intent.getBooleanExtra(EXTRA_BOWLS_ENABLED, false),
+                    bowlVolume = intent.getFloatExtra(EXTRA_BOWL_VOLUME, 1f).coerceIn(0f, 2f)
                 )
                 startInForeground()
                 ensurePlaying(settings)
@@ -232,6 +234,8 @@ class AmbientSoundService : Service() {
         private const val EXTRA_PAD_OCTAVE_SHIFT = "extra_pad_octave_shift"
         private const val EXTRA_TOUCH_OCTAVE_SHIFT = "extra_touch_octave_shift"
         private const val EXTRA_TOUCH_VOLUME = "extra_touch_volume"
+        private const val EXTRA_BOWLS_ENABLED = "extra_bowls_enabled"
+        private const val EXTRA_BOWL_VOLUME = "extra_bowl_volume"
         private const val TAG = "AmbientSoundService"
         private const val CHANNEL_ID = "nepho_ambient_sound"
         private const val NOTIFICATION_ID = 0x50AD
@@ -282,6 +286,8 @@ class AmbientSoundService : Service() {
                 .putExtra(EXTRA_PAD_OCTAVE_SHIFT, settings.padOctaveShift.coerceIn(-2, 2))
                 .putExtra(EXTRA_TOUCH_OCTAVE_SHIFT, settings.touchOctaveShift.coerceIn(-2, 2))
                 .putExtra(EXTRA_TOUCH_VOLUME, settings.touchVolume.coerceIn(0f, 2f))
+                .putExtra(EXTRA_BOWLS_ENABLED, settings.bowlsEnabled)
+                .putExtra(EXTRA_BOWL_VOLUME, settings.bowlVolume.coerceIn(0f, 2f))
 
         private fun startIntent(context: Context, intent: Intent) {
             runCatching { ContextCompat.startForegroundService(context, intent) }

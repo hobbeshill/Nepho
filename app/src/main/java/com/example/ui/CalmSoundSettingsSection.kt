@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.AmbientNoiseType
+import com.example.data.local.AmbientPreset
 import com.example.data.local.AmbientSoundSettings
 import com.example.ui.theme.LocalNephoPalette
 import kotlin.math.roundToInt
@@ -78,6 +79,7 @@ fun CalmSoundDialog(
                     .testTag(if (home) "calm_sound_home_menu" else "calm_sound_meditation_menu")
             ) {
                 AmbientModeSoundControls(
+                    sleepMode = home,
                     padsDescription = stringResource(
                         if (home) R.string.calm_sound_home_pads_desc else R.string.calm_sound_meditation_pads_desc
                     ),
@@ -100,6 +102,7 @@ fun CalmSoundDialog(
 
 @Composable
 private fun AmbientModeSoundControls(
+    sleepMode: Boolean,
     padsDescription: String,
     settings: AmbientSoundSettings,
     testTagPrefix: String,
@@ -110,6 +113,21 @@ private fun AmbientModeSoundControls(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        CalmSelectorGroup(
+            title = stringResource(
+                if (sleepMode) R.string.calm_sound_presets_sleep else R.string.calm_sound_presets_meditation
+            )
+        ) {
+            AmbientPreset.forMode(sleepMode).forEach { preset ->
+                CalmOptionPill(
+                    label = stringResource(presetLabel(preset)),
+                    selected = preset.matches(settings),
+                    testTag = "${testTagPrefix}_preset_${preset.name.lowercase()}",
+                    onClick = { onSetSettings(preset.applyTo(settings)) }
+                )
+            }
+        }
+
         SoundSlider(
             label = octaveLabel,
             description = stringResource(R.string.calm_sound_octave_desc),
@@ -199,6 +217,28 @@ private fun AmbientModeSoundControls(
             onValueChange = { onSetSettings(settings.copy(touchVolume = it)) }
         )
 
+        CalmEffectToggleRow(
+            title = stringResource(R.string.calm_sound_bowls_label),
+            subtitle = stringResource(R.string.calm_sound_bowls_desc),
+            checked = settings.bowlsEnabled,
+            testTag = "${testTagPrefix}_bowls_switch",
+            onCheckedChange = { onSetSettings(settings.copy(bowlsEnabled = it)) }
+        )
+        if (settings.bowlsEnabled) {
+            SoundSlider(
+                label = stringResource(
+                    R.string.calm_sound_bowl_volume_label,
+                    (settings.bowlVolume.coerceIn(0f, 2f) * 100).roundToInt()
+                ),
+                description = stringResource(R.string.calm_sound_bowl_volume_desc),
+                value = settings.bowlVolume.coerceIn(0f, 2f),
+                range = 0f..2f,
+                steps = 0,
+                testTag = "${testTagPrefix}_bowl_volume_slider",
+                onValueChange = { onSetSettings(settings.copy(bowlVolume = it)) }
+            )
+        }
+
         CalmSelectorGroup(
             title = stringResource(R.string.calm_sound_noise_label)
         ) {
@@ -207,6 +247,10 @@ private fun AmbientModeSoundControls(
                     AmbientNoiseType.OFF -> R.string.calm_sound_noise_off
                     AmbientNoiseType.WHITE -> R.string.calm_sound_noise_white
                     AmbientNoiseType.BROWN -> R.string.calm_sound_noise_brown
+                    AmbientNoiseType.PINK -> R.string.calm_sound_noise_pink
+                    AmbientNoiseType.RAIN -> R.string.calm_sound_noise_rain
+                    AmbientNoiseType.OCEAN -> R.string.calm_sound_noise_ocean
+                    AmbientNoiseType.WIND -> R.string.calm_sound_noise_wind
                 }
                 CalmOptionPill(
                     label = stringResource(labelRes),
@@ -261,6 +305,19 @@ private fun AmbientModeSoundControls(
             )
         }
     }
+}
+
+private fun presetLabel(preset: AmbientPreset): Int = when (preset) {
+    AmbientPreset.DEEP_SLEEP -> R.string.calm_sound_preset_deep_sleep
+    AmbientPreset.RAINY_NIGHT -> R.string.calm_sound_preset_rainy_night
+    AmbientPreset.OCEAN_DRIFT -> R.string.calm_sound_preset_ocean_drift
+    AmbientPreset.FOREST_WIND -> R.string.calm_sound_preset_forest_wind
+    AmbientPreset.SOFT_STATIC -> R.string.calm_sound_preset_soft_static
+    AmbientPreset.SINGING_BOWLS -> R.string.calm_sound_preset_singing_bowls
+    AmbientPreset.CALM_SHORE -> R.string.calm_sound_preset_calm_shore
+    AmbientPreset.MOUNTAIN_AIR -> R.string.calm_sound_preset_mountain_air
+    AmbientPreset.GENTLE_RAIN -> R.string.calm_sound_preset_gentle_rain
+    AmbientPreset.PURE_STILLNESS -> R.string.calm_sound_preset_pure_stillness
 }
 
 @Composable
