@@ -469,7 +469,8 @@ fun NephoApp(
             onOpenAppRules = {
                 showPriorityShieldDialog = false
                 showShadePrefsDialog = true
-            }
+            },
+            onSetRepeatSenderEscalation = viewModel::setRepeatSenderEscalation
         )
     }
 

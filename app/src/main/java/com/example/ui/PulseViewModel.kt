@@ -1116,6 +1116,12 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setRepeatSenderEscalation(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.sessionPreferences.setRepeatSenderEscalation(enabled)
+        }
+    }
+
     fun addPriorityContact(channel: PriorityChannel, query: String, label: String = "") {
         val clean = PriorityShieldPolicy.sanitizeMatchText(query)
         if (clean.isEmpty()) return

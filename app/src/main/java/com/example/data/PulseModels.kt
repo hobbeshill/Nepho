@@ -7,6 +7,14 @@ import org.json.JSONObject
 fun pulseThreadId(packageName: String, title: String): String =
     "$packageName|${title.trim().lowercase()}"
 
+/**
+ * Source channel for notifications Nepho suppressed from the shade without normal capture
+ * (e.g. non-communication alerts blocked by the Priority Shield). They are hidden from the
+ * Feed, counts, widget, and digest, but kept in Room as a recoverable safety net until the
+ * 24-hour retention purge — Nepho only suppresses what it has stored.
+ */
+const val SOURCE_CHANNEL_FILTERED = "FILTERED"
+
 data class ReplyEntry(
     val text: String,
     val sentAt: Long,

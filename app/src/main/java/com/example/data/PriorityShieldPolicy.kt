@@ -28,7 +28,9 @@ data class PriorityShieldPrefs(
     val enabled: Boolean = true,
     val contacts: List<PriorityContact> = emptyList(),
     val lastPulledAtMillis: Long = 0L,
-    val priorityAppPackages: Set<String> = emptySet()
+    val priorityAppPackages: Set<String> = emptySet(),
+    /** When true, a second message in the same held conversation within a short window breaks through. */
+    val repeatSenderEscalation: Boolean = false
 )
 
 /**
@@ -68,6 +70,67 @@ object PriorityShieldPolicy {
         add(Notification.CATEGORY_SYSTEM)
         add(Notification.CATEGORY_SERVICE)
         add("stopwatch")
+    }
+
+    /** Phone call notification categories that Nepho must never cancel or hold. */
+    private val PROTECTED_CALL_CATEGORIES: Set<String> = setOf(
+        Notification.CATEGORY_CALL,
+        "missed_call" // Notification.CATEGORY_MISSED_CALL (API 31 constant value)
+    )
+
+    /** Dialer / telecom packages whose notifications represent phone calls. */
+    private val PROTECTED_DIALER_PACKAGES: Set<String> = setOf(
+        "com.google.android.dialer",
+        "com.android.dialer",
+        "com.samsung.android.dialer",
+        "com.samsung.android.incallui",
+        "com.android.incallui",
+        "com.android.server.telecom",
+        "com.android.phone"
+    )
+
+    /** How long a second message in the same conversation counts as a repeat-sender burst. */
+    const val REPEAT_SENDER_WINDOW_MS: Long = 3 * 60_000L
+
+    /**
+     * True when a notification represents a phone call (incoming, ongoing, or missed).
+     * Call notifications must ALWAYS stay untouched in the shade — Nepho never cancels,
+     * captures, or holds them, no matter the shield or per-app settings.
+     */
+    fun isProtectedCallNotification(
+        packageName: String,
+        category: String?
+    ): Boolean {
+        if (category != null && category in PROTECTED_CALL_CATEGORIES) return true
+        return packageName in PROTECTED_DIALER_PACKAGES
+    }
+
+    /**
+     * Repeat-sender escalation: while the shield is holding a conversation, a second
+     * unseen incoming message in the same thread within [windowMs] signals possible
+     * urgency and breaks through to the shade.
+     *
+     * Counts both conversation turns inside a single updating notification (messaging
+     * apps reuse one notification key per conversation) and separate recent
+     * notifications in the same thread (e.g. email apps post one per message).
+     */
+    fun shouldEscalateRepeatSender(
+        prefs: PriorityShieldPrefs,
+        incomingTurns: List<ConversationTurn>,
+        recentThreadPostTimes: List<Long>,
+        postTime: Long,
+        windowMs: Long = REPEAT_SENDER_WINDOW_MS
+    ): Boolean {
+        if (!prefs.enabled || !prefs.repeatSenderEscalation) return false
+        val windowStart = postTime - windowMs
+        // Only unseen messages count: anything at or before the last pull was already revealed.
+        val floor = maxOf(windowStart, prefs.lastPulledAtMillis + 1)
+        val turnsInBurst = incomingTurns.count { turn ->
+            !turn.isFromUser && turn.timestamp in floor..postTime
+        }
+        if (turnsInBurst >= 2) return true
+        // Otherwise the current message plus at least one earlier held message in the window.
+        return recentThreadPostTimes.any { it in floor until postTime }
     }
 
     fun channelForPackage(packageName: String): PriorityChannel? = when (packageName) {

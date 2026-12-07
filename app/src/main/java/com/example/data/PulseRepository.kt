@@ -249,7 +249,10 @@ class PulseRepository private constructor(
     ): IngestResult {
         val existing = dao.getByKey(key)
         val recentThreadRows = dao.getRecentByThread(packageName, title)
-            .filter { row -> postTime - row.postTime <= RETENTION_WINDOW_MS }
+            .filter { row ->
+                postTime - row.postTime <= RETENTION_WINDOW_MS &&
+                    row.sourceChannel != SOURCE_CHANNEL_FILTERED
+            }
         val parsedUrls = UrlExtractor.extractUrls(title, body)
         val urlStrings = parsedUrls.map { it.url }
         val preserveStar = existing?.isStarred == true
@@ -357,6 +360,57 @@ class PulseRepository private constructor(
 
     suspend fun getNotificationByKey(key: String): PulseNotificationEntity? =
         dao.getByKey(key)
+
+    /**
+     * Stores a minimal hidden record for a notification Nepho is about to suppress from the
+     * shade WITHOUT normal capture (e.g. a non-communication alert blocked by the Priority
+     * Shield). Guarantees nothing is ever silently lost to a misclassification: the content
+     * stays recoverable in Room until the retention purge. Never overwrites a real captured
+     * record for the same key.
+     */
+    suspend fun recordFilteredCapture(
+        key: String,
+        notificationId: Int,
+        packageName: String,
+        appLabel: String,
+        title: String,
+        body: String,
+        postTime: Long
+    ): Boolean {
+        val existing = dao.getByKey(key)
+        if (existing != null && existing.sourceChannel != SOURCE_CHANNEL_FILTERED) return true
+        return runCatching {
+            dao.insertNotification(
+                PulseNotificationEntity(
+                    key = key,
+                    notificationId = notificationId,
+                    packageName = packageName,
+                    appLabel = appLabel,
+                    title = title,
+                    body = body,
+                    postTime = postTime,
+                    isRead = true,
+                    sourceChannel = SOURCE_CHANNEL_FILTERED,
+                    isStarred = existing?.isStarred == true
+                )
+            )
+        }.onFailure { error ->
+            Log.e("PulseRepository", "Failed to store filtered capture for $key", error)
+        }.isSuccess
+    }
+
+    /**
+     * Post times of recently captured notifications in the same thread, excluding [excludeKey].
+     * Used by repeat-sender escalation to detect message bursts across separate notifications.
+     */
+    suspend fun getRecentThreadPostTimes(
+        packageName: String,
+        title: String,
+        excludeKey: String
+    ): List<Long> =
+        dao.getRecentByThread(packageName, title)
+            .filter { it.key != excludeKey && it.sourceChannel != SOURCE_CHANNEL_FILTERED }
+            .map { it.postTime }
 
     suspend fun toggleNotificationStar(key: String): Boolean {
         val existing = dao.getByKey(key) ?: return false

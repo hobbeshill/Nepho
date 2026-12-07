@@ -248,7 +248,8 @@ fun PriorityShieldDialog(
     },
     availableApps: List<AppShadePreference> = emptyList(),
     onSetAppPriority: (String, Boolean) -> Unit = { _, _ -> },
-    onOpenAppRules: (() -> Unit)? = null
+    onOpenAppRules: (() -> Unit)? = null,
+    onSetRepeatSenderEscalation: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val palette = LocalNephoPalette.current
@@ -404,6 +405,53 @@ fun PriorityShieldDialog(
                             ),
                             modifier = Modifier.testTag("priority_shield_enabled_switch")
                         )
+                    }
+                }
+
+                // Repeat-sender escalation safety net (only meaningful while the shield holds messages)
+                if (prefs.enabled) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.elevatedSurface.copy(alpha = 0.65f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (prefs.repeatSenderEscalation) palette.emerald.copy(alpha = 0.45f) else palette.border
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.priority_repeat_sender_label),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = stringResource(R.string.priority_repeat_sender_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Switch(
+                                checked = prefs.repeatSenderEscalation,
+                                onCheckedChange = onSetRepeatSenderEscalation,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = palette.background,
+                                    checkedTrackColor = palette.emerald
+                                ),
+                                modifier = Modifier.testTag("priority_repeat_sender_switch")
+                            )
+                        }
                     }
                 }
 

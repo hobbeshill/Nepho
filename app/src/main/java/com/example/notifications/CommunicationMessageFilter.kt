@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.service.notification.StatusBarNotification
 import com.example.data.PulseNotificationItem
+import com.example.data.SOURCE_CHANNEL_FILTERED
 import com.example.data.SupportedApp
 import java.util.Locale
 
@@ -354,6 +355,10 @@ object CommunicationMessageFilter {
         // Always keep explicit user-created or share-sheet items
         if (item.sourceChannel == "MANUAL" || item.sourceChannel == "SHARE_SHEET") {
             return true
+        }
+        // Safety-net records for suppressed non-communication alerts never surface in the Feed
+        if (item.sourceChannel == SOURCE_CHANNEL_FILTERED) {
+            return false
         }
         if (isSystemPackage(item.packageName)) {
             return false

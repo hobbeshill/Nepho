@@ -367,6 +367,7 @@ class SessionPreferences(private val context: Context) {
         val PRIORITY_CONTACTS_JSON = stringPreferencesKey("priority_contacts_json")
         val PRIORITY_LAST_PULLED_AT = longPreferencesKey("priority_last_pulled_at")
         val PRIORITY_APP_PACKAGES_JSON = stringPreferencesKey("priority_app_packages_json")
+        val PRIORITY_REPEAT_SENDER_ESCALATION = booleanPreferencesKey("priority_repeat_sender_escalation")
     }
 
     val sessionOpenedAtFlow: Flow<Long> = context.pulseSessionDataStore.data.map { prefs ->
@@ -509,7 +510,8 @@ class SessionPreferences(private val context: Context) {
             enabled = prefs[Keys.PRIORITY_SHIELD_ENABLED] ?: true,
             contacts = decodePriorityContacts(prefs[Keys.PRIORITY_CONTACTS_JSON]),
             lastPulledAtMillis = prefs[Keys.PRIORITY_LAST_PULLED_AT] ?: 0L,
-            priorityAppPackages = decodeStringSet(prefs[Keys.PRIORITY_APP_PACKAGES_JSON])
+            priorityAppPackages = decodeStringSet(prefs[Keys.PRIORITY_APP_PACKAGES_JSON]),
+            repeatSenderEscalation = prefs[Keys.PRIORITY_REPEAT_SENDER_ESCALATION] ?: false
         )
     }.distinctUntilChanged()
 
@@ -518,6 +520,12 @@ class SessionPreferences(private val context: Context) {
     suspend fun setPriorityShieldEnabled(enabled: Boolean) {
         context.pulseSessionDataStore.edit { prefs ->
             prefs[Keys.PRIORITY_SHIELD_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setRepeatSenderEscalation(enabled: Boolean) {
+        context.pulseSessionDataStore.edit { prefs ->
+            prefs[Keys.PRIORITY_REPEAT_SENDER_ESCALATION] = enabled
         }
     }
 

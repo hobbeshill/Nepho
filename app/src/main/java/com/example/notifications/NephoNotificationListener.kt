@@ -324,6 +324,19 @@ class NephoNotificationListener : NotificationListenerService() {
         val appLabel = resolveAppLabel(sbn.packageName)
         val extracted = extractNotificationContent(notification, appLabel, postTime = sbn.postTime)
 
+        // Phone calls (incoming, ongoing, or missed) ALWAYS ring through untouched:
+        // never canceled, captured, or held, regardless of shield or per-app settings.
+        if (PriorityShieldPolicy.isProtectedCallNotification(sbn.packageName, notification.category)) {
+            repository.recordCaptureDiagnostic(
+                packageName = sbn.packageName,
+                appLabel = appLabel,
+                titlePreview = extracted.title.ifEmpty { appLabel },
+                outcome = CaptureOutcome.FALLBACK_KEPT_ORIGINAL,
+                detail = "Phone call notification — always left untouched in the shade."
+            )
+            return
+        }
+
         val isGroupSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
         if (isGroupSummary) {
             val hasSiblingChildren = activeSnapshot?.any { other ->
@@ -377,12 +390,26 @@ class NephoNotificationListener : NotificationListenerService() {
                         packageName = sbn.packageName,
                         category = notification.category
                     )
+                // Suppress only what has been stored: keep a hidden recoverable record so a
+                // misclassified real message is never silently lost.
+                var storedFiltered = false
                 if (shouldBlockShade) {
-                    selfCancelTracker.recordSelfCancel(sbn.key, sbn.postTime)
-                    try {
-                        cancelNotification(sbn.key)
-                    } catch (_: Exception) {
-                        // Listener may have disconnected concurrently
+                    storedFiltered = repository.recordFilteredCapture(
+                        key = sbn.key,
+                        notificationId = (sbn.key.hashCode() and 0x7FFFFFFF).coerceAtLeast(1000),
+                        packageName = sbn.packageName,
+                        appLabel = appLabel,
+                        title = finalTitle,
+                        body = finalBody,
+                        postTime = sbn.postTime
+                    )
+                    if (storedFiltered) {
+                        selfCancelTracker.recordSelfCancel(sbn.key, sbn.postTime)
+                        try {
+                            cancelNotification(sbn.key)
+                        } catch (_: Exception) {
+                            // Listener may have disconnected concurrently
+                        }
                     }
                 }
                 repository.recordCaptureDiagnostic(
@@ -392,7 +419,11 @@ class NephoNotificationListener : NotificationListenerService() {
                     outcome = CaptureOutcome.SKIPPED_SYSTEM_MESSAGE,
                     detail = when {
                         isPriorityApp -> "Priority app — kept original notification in shade."
-                        shouldBlockShade -> "Blocked from shade by Priority Shield (${filterDecision.reason ?: "non-communication alert"})."
+                        shouldBlockShade && storedFiltered ->
+                            "Blocked from shade by Priority Shield (${filterDecision.reason ?: "non-communication alert"}). " +
+                                "Content held for 24h: \"${finalBody.take(120)}\""
+                        shouldBlockShade ->
+                            "Storage error while holding alert; kept original notification in shade."
                         else -> filterDecision.reason ?: "Skipped non-communication system/status notification."
                     }
                 )
@@ -573,11 +604,28 @@ class NephoNotificationListener : NotificationListenerService() {
         }
 
         // Priority contacts ALWAYS break through to the shade no matter what.
-        // Non-priority messages are completely blocked from the shade while Priority Shield is enabled.
+        // Non-priority messages are completely blocked from the shade while Priority Shield is enabled,
+        // unless repeat-sender escalation detects an urgent burst in the same held conversation.
         // Never buzz the shade for an update whose newest turn is the user's own outgoing reply.
+        val repeatSenderBreakthrough = !isCatchUp &&
+            !isPriorityBreakthrough &&
+            !extracted.isLatestTurnFromUser &&
+            priorityPrefs.enabled &&
+            priorityPrefs.repeatSenderEscalation &&
+            PriorityShieldPolicy.shouldEscalateRepeatSender(
+                prefs = priorityPrefs,
+                incomingTurns = extracted.conversationTurns,
+                recentThreadPostTimes = repository.getRecentThreadPostTimes(
+                    packageName = sbn.packageName,
+                    title = finalTitle,
+                    excludeKey = sbn.key
+                ),
+                postTime = sbn.postTime
+            )
         val shouldDeliverShadeAlert = when {
             extracted.isLatestTurnFromUser -> false
             isPriorityBreakthrough -> true
+            repeatSenderBreakthrough -> true
             priorityPrefs.enabled -> false
             else -> shadeMode == ShadeMode.NEPHO_ALERT
         }
@@ -620,7 +668,7 @@ class NephoNotificationListener : NotificationListenerService() {
                 canReply = canReply,
                 secondaryActions = orderedSecondaryLabels,
                 registerLocalFallbackHandle = false,
-                isPriority = isPriorityBreakthrough,
+                isPriority = isPriorityBreakthrough || repeatSenderBreakthrough,
                 fallbackReplyActionLabel = fallbackReplyLabel,
                 fallbackReplyPendingIntent = fallbackReplyPendingIntent
             )
@@ -630,6 +678,7 @@ class NephoNotificationListener : NotificationListenerService() {
         val routeText = when {
             matchedPriorityContact != null -> "Priority Contact Breakthrough (Immediate Alert + Feed)"
             isPriorityApp -> "Priority App Breakthrough (Immediate Alert + Feed)"
+            repeatSenderBreakthrough -> "Repeat-Sender Escalation (Immediate Alert + Feed)"
             priorityPrefs.enabled -> "Held by Priority Shield (Blocked from shade until pull)"
             shadeMode == ShadeMode.NEPHO_ALERT -> "Feed + Nepho Alert"
             shadeMode == ShadeMode.SILENT -> "Feed only (Silent)"
@@ -765,12 +814,21 @@ class NephoNotificationListener : NotificationListenerService() {
             }
         }
 
-        /** Clears every active system notification posted by [packageName] (used when an app is blocked). */
+        /**
+         * Clears every active system notification posted by [packageName] (used when an app
+         * is blocked). Phone call notifications are always left untouched.
+         */
         fun cancelActiveNotificationsForPackage(packageName: String) {
             val listener = activeInstance?.get() ?: return
             try {
                 listener.activeNotifications
-                    ?.filter { it.packageName == packageName }
+                    ?.filter { sbn ->
+                        sbn.packageName == packageName &&
+                            !PriorityShieldPolicy.isProtectedCallNotification(
+                                packageName = sbn.packageName,
+                                category = sbn.notification?.category
+                            )
+                    }
                     ?.forEach { listener.cancelNotification(it.key) }
             } catch (_: Exception) {
                 // Ignore if listener is not actively bound

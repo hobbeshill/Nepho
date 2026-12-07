@@ -421,6 +421,8 @@
     <string name="priority_shield_subtitle">Priority contacts (Gmail &amp; Messages) and Priority apps always break through immediately. All other notifications stay silently in the separate Quiet tab until you choose to check them.</string>
     <string name="priority_shield_toggle_label">Block non-priority until pull</string>
     <string name="priority_shield_toggle_desc">Hold non-priority apps and senders silently until you pull for messages</string>
+    <string name="priority_repeat_sender_label">Repeat messages break through</string>
+    <string name="priority_repeat_sender_desc">If the same held conversation gets a second message within 3 minutes, alert immediately — a gentle safety net for urgent situations</string>
     <string name="priority_channel_messages">Messages</string>
     <string name="priority_channel_gmail">Gmail</string>
     <string name="priority_input_messages_hint">Phone number or sender name</string>

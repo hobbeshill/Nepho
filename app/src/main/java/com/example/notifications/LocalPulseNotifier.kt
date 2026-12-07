@@ -36,6 +36,8 @@ object LocalPulseNotifier {
     const val REMOTE_INPUT_KEY = "pulse_inline_reply"
     const val EXTRA_NEPHO_KEY = "extra_nepho_feed_key"
 
+    private val threadAlertCoalescer = ThreadAlertCoalescer()
+
     fun hasNotificationPermission(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
@@ -269,6 +271,17 @@ object LocalPulseNotifier {
 
         if (!hasNotificationPermission(context)) return
 
+        // Coalesce bursts: one updating notification per conversation thread,
+        // with a single audible alert per coalescing window.
+        val coalesceDecision = threadAlertCoalescer.onPost(
+            threadId = pulseThreadId(packageName, title),
+            notificationId = notificationId,
+            forceSilent = onlyAlertOnce
+        )
+        coalesceDecision.cancelNotificationId?.let { staleId ->
+            NotificationManagerCompat.from(context).cancel(staleId)
+        }
+
         val channelId = if (isPriority) PRIORITY_CHANNEL_ID else CHANNEL_ID
         val contentTitle = if (isPriority) "Priority • [$appLabel] $title" else "[$appLabel] $title"
         val builder = NotificationCompat.Builder(context, channelId)
@@ -283,6 +296,7 @@ object LocalPulseNotifier {
             .setAutoCancel(true)
             .setOnlyAlertOnce(onlyAlertOnce)
             .setPriority(if (isPriority) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .apply { if (coalesceDecision.silent) setSilent(true) }
 
         // Mirror the actions Nepho offers in-app: Reply (RemoteInput or source app's native
         // Reply action such as Gmail), the source app's other actions, Dismiss, and Star.
