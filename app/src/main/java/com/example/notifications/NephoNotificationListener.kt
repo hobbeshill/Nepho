@@ -18,6 +18,7 @@ import com.example.data.NotificationImageStore
 import com.example.data.PriorityContactsProvider
 import com.example.data.PriorityShieldPolicy
 import com.example.data.PulseRepository
+import com.example.data.SOURCE_CHANNEL_FILTERED
 import com.example.data.ShadeMode
 import com.example.data.SupportedApp
 import com.example.data.isNativeReplyActionLabel
@@ -47,6 +48,83 @@ internal data class ExtractedNotificationContent(
     val isLatestTurnFromUser: Boolean = false,
     val accountHint: String = ""
 )
+
+/** PendingIntent action handles harvested from a source notification before suppression. */
+internal class ExtractedActionHandles(
+    val replyPendingIntent: PendingIntent?,
+    val replyRemoteInputs: Array<android.app.RemoteInput>?,
+    val fallbackReplyPendingIntent: PendingIntent?,
+    val fallbackReplyLabel: String?,
+    val secondaryActionIntents: LinkedHashMap<String, PendingIntent>,
+    val secondaryLabels: List<String>
+) {
+    val canReply: Boolean
+        get() = replyPendingIntent != null && !replyRemoteInputs.isNullOrEmpty()
+
+    fun toNativeReplyHandle(): NativeReplyHandle? =
+        if (canReply || secondaryActionIntents.isNotEmpty() || fallbackReplyPendingIntent != null) {
+            NativeReplyHandle(
+                replyPendingIntent = replyPendingIntent,
+                frameworkRemoteInputs = replyRemoteInputs,
+                secondaryActionIntents = secondaryActionIntents,
+                isSelfBroadcast = false,
+                fallbackReplyPendingIntent = fallbackReplyPendingIntent,
+                fallbackReplyLabel = fallbackReplyLabel
+            )
+        } else {
+            null
+        }
+}
+
+/**
+ * Extracts RemoteInput reply handles and secondary actions from BOTH standard
+ * notification.actions AND WearableExtender actions (used by Gmail & messaging apps).
+ */
+internal fun extractActionHandles(notification: Notification): ExtractedActionHandles {
+    val allActions = buildList {
+        notification.actions?.let { addAll(it) }
+        runCatching { Notification.WearableExtender(notification).actions }
+            .getOrNull()
+            ?.let { addAll(it) }
+    }
+    var replyPendingIntent: PendingIntent? = null
+    var replyRemoteInputs: Array<android.app.RemoteInput>? = null
+    var fallbackReplyPendingIntent: PendingIntent? = null
+    var fallbackReplyLabel: String? = null
+    val secondaryActionIntents = LinkedHashMap<String, PendingIntent>()
+    val secondaryLabels = mutableListOf<String>()
+
+    for (action in allActions) {
+        val remoteInputs = action.remoteInputs
+        if (!remoteInputs.isNullOrEmpty() && action.actionIntent != null) {
+            val hasFreeForm = remoteInputs.any { it.allowFreeFormInput }
+            val existingHasFreeForm = replyRemoteInputs?.any { it.allowFreeFormInput } == true
+            if (replyPendingIntent == null || (hasFreeForm && !existingHasFreeForm)) {
+                replyPendingIntent = action.actionIntent
+                replyRemoteInputs = remoteInputs
+            }
+        } else if (remoteInputs.isNullOrEmpty() && action.actionIntent != null) {
+            val label = action.title?.toString()?.trim().orEmpty()
+            if (label.isNotEmpty() && !secondaryActionIntents.containsKey(label)) {
+                secondaryActionIntents[label] = action.actionIntent
+                secondaryLabels.add(label)
+                if (fallbackReplyPendingIntent == null && isNativeReplyActionLabel(label)) {
+                    fallbackReplyPendingIntent = action.actionIntent
+                    fallbackReplyLabel = label
+                }
+            }
+        }
+    }
+
+    return ExtractedActionHandles(
+        replyPendingIntent = replyPendingIntent,
+        replyRemoteInputs = replyRemoteInputs,
+        fallbackReplyPendingIntent = fallbackReplyPendingIntent,
+        fallbackReplyLabel = fallbackReplyLabel,
+        secondaryActionIntents = secondaryActionIntents,
+        secondaryLabels = secondaryLabels
+    )
+}
 
 /**
  * Tracks notifications that Nepho itself canceled from the Android shade so follow-up
@@ -298,7 +376,15 @@ class NephoNotificationListener : NotificationListenerService() {
             if (sbn.packageName == appPkg) continue
             if (sbn.postTime < sessionOpenedAt) continue
             val existing = repository.getNotificationByKey(sbn.key)
-            if (existing != null && existing.postTime >= sbn.postTime) continue
+            if (existing != null && existing.postTime >= sbn.postTime) {
+                // Already captured, but the in-memory PendingIntent handles may have been lost
+                // to a process restart — restore them so tapping the source app name keeps
+                // opening the original thread and replies keep working.
+                if (existing.sourceChannel != SOURCE_CHANNEL_FILTERED) {
+                    reRegisterActionHandles(repository, sbn, existing.packageName, existing.title)
+                }
+                continue
+            }
             processPostedNotification(
                 repository = repository,
                 sbn = sbn,
@@ -306,6 +392,28 @@ class NephoNotificationListener : NotificationListenerService() {
                 activeSnapshot = activeList
             )
         }
+    }
+
+    /**
+     * Restores the in-memory open-thread content intent plus reply/secondary action handles
+     * for an already-captured notification that is still active in the shade. These handles
+     * live only in process memory, so without this, a process restart silently breaks
+     * tap-to-open-thread and inline replies for everything captured before the restart.
+     */
+    internal fun reRegisterActionHandles(
+        repository: PulseRepository,
+        sbn: StatusBarNotification,
+        packageName: String,
+        title: String
+    ) {
+        val notification = sbn.notification ?: return
+        val threadId = pulseThreadId(packageName, title)
+        extractActionHandles(notification).toNativeReplyHandle()?.let { handle ->
+            repository.registerNativeActionHandle(key = sbn.key, handle = handle)
+            repository.registerThreadActionHandle(threadId = threadId, handle = handle)
+        }
+        repository.registerContentIntent(sbn.key, notification.contentIntent)
+        repository.registerThreadContentIntent(threadId, notification.contentIntent)
     }
 
     internal suspend fun processPostedNotification(
@@ -507,57 +615,18 @@ class NephoNotificationListener : NotificationListenerService() {
         // Extract RemoteInput reply handles and secondary actions from BOTH standard
         // notification.actions AND WearableExtender actions (used by Gmail & messaging apps)
         // BEFORE canceling the original notification.
-        val allActions = buildList {
-            notification.actions?.let { addAll(it) }
-            runCatching { Notification.WearableExtender(notification).actions }
-                .getOrNull()
-                ?.let { addAll(it) }
-        }
-        var replyPendingIntent: PendingIntent? = null
-        var replyRemoteInputs: Array<android.app.RemoteInput>? = null
-        var fallbackReplyPendingIntent: PendingIntent? = null
-        var fallbackReplyLabel: String? = null
-        val secondaryActionIntents = LinkedHashMap<String, PendingIntent>()
-        val secondaryLabels = mutableListOf<String>()
-
-        for (action in allActions) {
-            val remoteInputs = action.remoteInputs
-            if (!remoteInputs.isNullOrEmpty() && action.actionIntent != null) {
-                val hasFreeForm = remoteInputs.any { it.allowFreeFormInput }
-                val existingHasFreeForm = replyRemoteInputs?.any { it.allowFreeFormInput } == true
-                if (replyPendingIntent == null || (hasFreeForm && !existingHasFreeForm)) {
-                    replyPendingIntent = action.actionIntent
-                    replyRemoteInputs = remoteInputs
-                }
-            } else if (remoteInputs.isNullOrEmpty() && action.actionIntent != null) {
-                val label = action.title?.toString()?.trim().orEmpty()
-                if (label.isNotEmpty() && !secondaryActionIntents.containsKey(label)) {
-                    secondaryActionIntents[label] = action.actionIntent
-                    secondaryLabels.add(label)
-                    if (fallbackReplyPendingIntent == null && isNativeReplyActionLabel(label)) {
-                        fallbackReplyPendingIntent = action.actionIntent
-                        fallbackReplyLabel = label
-                    }
-                }
-            }
-        }
+        val actionHandles = extractActionHandles(notification)
 
         // Email apps must surface Delete ahead of Archive as the first action
-        val orderedSecondaryLabels = orderSecondaryActionsForApp(sbn.packageName, secondaryLabels)
+        val orderedSecondaryLabels = orderSecondaryActionsForApp(sbn.packageName, actionHandles.secondaryLabels)
 
-        val canReply = replyPendingIntent != null && !replyRemoteInputs.isNullOrEmpty()
+        val canReply = actionHandles.canReply
+        val fallbackReplyLabel = actionHandles.fallbackReplyLabel
+        val fallbackReplyPendingIntent = actionHandles.fallbackReplyPendingIntent
         val localNotificationId = (sbn.key.hashCode() and 0x7FFFFFFF).coerceAtLeast(1000)
         val threadId = pulseThreadId(sbn.packageName, finalTitle)
 
-        if (canReply || secondaryActionIntents.isNotEmpty() || fallbackReplyPendingIntent != null) {
-            val handle = NativeReplyHandle(
-                replyPendingIntent = replyPendingIntent,
-                frameworkRemoteInputs = replyRemoteInputs,
-                secondaryActionIntents = secondaryActionIntents,
-                isSelfBroadcast = false,
-                fallbackReplyPendingIntent = fallbackReplyPendingIntent,
-                fallbackReplyLabel = fallbackReplyLabel
-            )
+        actionHandles.toNativeReplyHandle()?.let { handle ->
             repository.registerNativeActionHandle(key = sbn.key, handle = handle)
             repository.registerThreadActionHandle(threadId = threadId, handle = handle)
         }

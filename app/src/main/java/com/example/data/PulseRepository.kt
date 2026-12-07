@@ -128,6 +128,27 @@ class PulseRepository private constructor(
         return opened
     }
 
+    /**
+     * Last-resort fallback when the original thread PendingIntent has expired (e.g. after a
+     * process restart): opens the source app's launcher screen so a tap on the app name
+     * always goes somewhere useful. The message stays in the Feed since the exact thread
+     * could not be opened.
+     */
+    fun launchSourceApp(packageName: String): Boolean {
+        val intent = appContext.packageManager.getLaunchIntentForPackage(packageName) ?: return false
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            appContext.startActivity(intent)
+            true
+        } catch (e: ActivityNotFoundException) {
+            Log.w("PulseRepository", "Cannot launch $packageName", e)
+            false
+        } catch (e: SecurityException) {
+            Log.w("PulseRepository", "Cannot launch $packageName", e)
+            false
+        }
+    }
+
     fun registerNativeActionHandle(key: String, handle: NativeReplyHandle) {
         actionHandleMap[key] = handle
     }

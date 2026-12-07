@@ -1616,7 +1616,10 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openSourceApp(item: PulseNotificationItem) {
         viewModelScope.launch {
-            if (!repository.openSourceConversationAndClear(item.key)) {
+            if (repository.openSourceConversationAndClear(item.key)) return@launch
+            // The original thread intent expired (e.g. after a process restart):
+            // open the source app itself instead of failing silently.
+            if (!repository.launchSourceApp(item.packageName)) {
                 emitSnackbar(
                     "The original ${item.appLabel} conversation is no longer available. Open it in ${item.appLabel}."
                 )
