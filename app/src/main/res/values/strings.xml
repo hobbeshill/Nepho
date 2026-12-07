@@ -376,6 +376,9 @@
     <string name="meditation_title">Meditation</string>
     <string name="meditation_close">End meditation session</string>
     <string name="meditation_sound_settings">Meditation sound settings</string>
+    <string name="meditation_breathe_in">Breathe in</string>
+    <string name="meditation_breathe_hold">Hold</string>
+    <string name="meditation_breathe_out">Breathe out</string>
     <string name="meditation_hint">Touch the water, or drift a finger slowly across it</string>
     <!-- Feed account sub-grouping -->
     <string name="feed_account_other">Other messages</string>
@@ -473,6 +476,26 @@
     <string name="calm_sound_noise_off">Off</string>
     <string name="calm_sound_noise_white">Soft white noise</string>
     <string name="calm_sound_noise_brown">Deep brown noise</string>
+    <string name="calm_sound_noise_pink">Pink noise</string>
+    <string name="calm_sound_noise_rain">Gentle rain</string>
+    <string name="calm_sound_noise_ocean">Ocean waves</string>
+    <string name="calm_sound_noise_wind">Soft wind</string>
+    <string name="calm_sound_presets_sleep">Sleep presets</string>
+    <string name="calm_sound_presets_meditation">Meditation presets</string>
+    <string name="calm_sound_preset_deep_sleep">Deep sleep</string>
+    <string name="calm_sound_preset_rainy_night">Rainy night</string>
+    <string name="calm_sound_preset_ocean_drift">Ocean drift</string>
+    <string name="calm_sound_preset_forest_wind">Forest wind</string>
+    <string name="calm_sound_preset_soft_static">Soft static</string>
+    <string name="calm_sound_preset_singing_bowls">Singing bowls</string>
+    <string name="calm_sound_preset_calm_shore">Calm shore</string>
+    <string name="calm_sound_preset_mountain_air">Mountain air</string>
+    <string name="calm_sound_preset_gentle_rain">Gentle rain</string>
+    <string name="calm_sound_preset_pure_stillness">Pure stillness</string>
+    <string name="calm_sound_bowls_label">Singing bowls</string>
+    <string name="calm_sound_bowls_desc">A soft bowl strike every 10 to 20 seconds, ringing out slowly. Ideal for meditation.</string>
+    <string name="calm_sound_bowl_volume_label">Bowl volume: %1$d%%</string>
+    <string name="calm_sound_bowl_volume_desc">Loudness of the singing bowls only. Ranges from silent up to double strength.</string>
     <string name="calm_sound_noise_octave_label">Noise octave: %1$d</string>
     <string name="calm_sound_noise_octave_desc">Extra octave shift for the noise layer only, added on top of the all-sound octave. Slide left for deeper noise or right for brighter noise.</string>
     <string name="calm_sound_noise_volume_label">Noise volume: %1$d%%</string>
