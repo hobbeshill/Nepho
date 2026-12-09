@@ -28,7 +28,9 @@ import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -131,6 +133,7 @@ fun HomeTasksCard(
     tasks: List<TaskItemEntity>,
     onAddTask: (String) -> Unit,
     onToggleTask: (TaskItemEntity) -> Unit,
+    onEditTask: (Long, String) -> Unit = { _, _ -> },
     onDeleteTask: (Long) -> Unit,
     onClearCompleted: () -> Unit,
     onReorderTasks: (List<TaskItemEntity>) -> Unit = {},
@@ -145,6 +148,8 @@ fun HomeTasksCard(
     val cardShape = RoundedCornerShape(20.dp)
 
     var draftText by rememberSaveable { mutableStateOf("") }
+    var editingTaskId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editText by rememberSaveable { mutableStateOf("") }
     var displayTasks by remember { mutableStateOf(tasks) }
     var draggedTaskId by remember { mutableStateOf<Long?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
@@ -490,6 +495,10 @@ fun HomeTasksCard(
                                 isDragging = isDragging,
                                 dragOffsetY = if (isDragging) dragOffsetY else 0f,
                                 onToggle = { onToggleTask(task) },
+                                onEdit = {
+                                    editText = task.text
+                                    editingTaskId = task.id
+                                },
                                 onDelete = { onDeleteTask(task.id) },
                                 onStartDrag = { startDrag(task.id) },
                                 onDragDelta = { deltaY -> applyDragDelta(task.id, deltaY) },
@@ -510,6 +519,40 @@ fun HomeTasksCard(
             }
         }
     }
+
+    val editingTask = editingTaskId?.let { id -> tasks.firstOrNull { it.id == id } }
+    if (editingTaskId != null && editingTask == null) editingTaskId = null
+    if (editingTask != null) {
+        val dismissEdit = { editingTaskId = null }
+        val saveEdit = {
+            val clean = editText.trim()
+            if (clean.isNotEmpty() && clean != editingTask.text) onEditTask(editingTask.id, clean)
+            dismissEdit()
+        }
+        AlertDialog(
+            onDismissRequest = dismissEdit,
+            title = { Text(stringResource(R.string.tasks_edit_title)) },
+            text = {
+                OutlinedTextField(
+                    value = editText,
+                    onValueChange = { editText = it },
+                    singleLine = false,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth().testTag("task_edit_field")
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = saveEdit,
+                    enabled = editText.isNotBlank(),
+                    modifier = Modifier.testTag("task_edit_save")
+                ) { Text(stringResource(R.string.tasks_edit_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = dismissEdit) { Text(stringResource(R.string.tasks_edit_cancel)) }
+            }
+        )
+    }
 }
 
 @Composable
@@ -521,6 +564,7 @@ private fun TaskChecklistRow(
     isDragging: Boolean,
     dragOffsetY: Float,
     onToggle: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
     onStartDrag: () -> Unit,
     onDragDelta: (Float) -> Unit,
@@ -600,7 +644,7 @@ private fun TaskChecklistRow(
                     }
                 )
             }
-            .clickable(enabled = !isDragging, onClick = onToggle)
+            .clickable(enabled = !isDragging, onClick = onEdit)
             .testTag("task_row_${task.id}")
     ) {
         Row(

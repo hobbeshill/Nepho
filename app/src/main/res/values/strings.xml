@@ -567,6 +567,12 @@
     <string name="tasks_all_clear">All clear</string>
     <string name="tasks_cleared_toast">Cleared %1$d completed task(s)</string>
     <string name="tasks_delete_desc">Delete task</string>
+    <string name="app_action_uninstall">Uninstall</string>
+    <string name="app_action_clear_data">Clear data (App info)</string>
+    <string name="app_action_notifications">Notification settings</string>
+    <string name="tasks_edit_title">Edit task</string>
+    <string name="tasks_edit_save">Save</string>
+    <string name="tasks_edit_cancel">Cancel</string>
     <string name="tasks_toggle_complete_desc">Toggle task complete</string>
     <string name="tasks_drag_handle_desc">Drag to reorder task</string>
     <string name="tasks_move_up">Move task up</string>

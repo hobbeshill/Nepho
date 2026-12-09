@@ -293,6 +293,9 @@ interface PulseDao {
         }
     }
 
+    @Query("UPDATE tasks SET text = :text WHERE id = :id")
+    suspend fun updateTaskText(id: Long, text: String)
+
     @Query("DELETE FROM tasks WHERE id = :id")
     suspend fun deleteTaskById(id: Long)
 

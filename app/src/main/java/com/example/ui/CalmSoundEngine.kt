@@ -1,6 +1,9 @@
 package com.example.ui
 
+import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.util.Log
@@ -10,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.CoroutineScope
@@ -34,7 +38,10 @@ import kotlin.random.Random
  * blends harmonically. The continuous pad-and-noise soundscape lives in
  * [com.example.audio.AmbientSoundService] so it can keep playing with the screen off.
  */
-class CalmSoundEngine {
+class CalmSoundEngine(context: Context? = null) {
+
+    private val audioManager = context?.applicationContext
+        ?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val toneCache = HashMap<String, ShortArray>()
@@ -120,12 +127,17 @@ class CalmSoundEngine {
             }
             var track: AudioTrack? = null
             try {
-                val samples = renderTone(freqs, amps, durationSec, attackSec, gain, releaseSec)
+                var samples = renderTone(freqs, amps, durationSec, attackSec, gain, releaseSec)
+                val leadInMs = if (isBluetoothOutputActive()) BLUETOOTH_LEAD_IN_MS else 0
+                if (leadInMs > 0) {
+                    // Bluetooth sinks drop the first moments after waking, so pad with silence.
+                    samples = ShortArray(SAMPLE_RATE * leadInMs / 1000) + samples
+                }
                 coroutineContext.ensureActive()
                 track = buildStaticTrack(samples) ?: return@launch
                 coroutineContext.ensureActive()
                 track.play()
-                delay((durationSec * 1000f).toLong() + 150L)
+                delay((durationSec * 1000f).toLong() + leadInMs + 150L)
             } catch (error: IllegalStateException) {
                 Log.e(TAG, "Unable to play interaction sound", error)
             } finally {
@@ -136,6 +148,18 @@ class CalmSoundEngine {
                 activeOneShots.decrementAndGet()
             }
         }
+    }
+
+    private fun isBluetoothOutputActive(): Boolean {
+        val manager = audioManager ?: return false
+        return runCatching {
+            manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+            }
+        }.getOrDefault(false)
     }
 
     private fun renderTone(
@@ -218,6 +242,7 @@ class CalmSoundEngine {
         internal const val MAX_CONCURRENT_TONES = 8
         internal const val MAX_CACHED_TONES = 48
         internal const val PAD_CHORD_EVERY_N_TOUCHES = 4
+        internal const val BLUETOOTH_LEAD_IN_MS = 250
         private const val TAG = "CalmSoundEngine"
 
         /** A-major pentatonic across two octaves: every note blends with every other. */
@@ -231,7 +256,8 @@ class CalmSoundEngine {
 /** Remembers a [CalmSoundEngine] scoped to composition and releases it on exit. */
 @Composable
 fun rememberCalmSoundEngine(): CalmSoundEngine {
-    val engine = remember { CalmSoundEngine() }
+    val context = LocalContext.current
+    val engine = remember { CalmSoundEngine(context) }
     DisposableEffect(engine) {
         onDispose { engine.release() }
     }

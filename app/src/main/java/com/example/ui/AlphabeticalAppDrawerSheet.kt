@@ -4,6 +4,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -105,7 +107,7 @@ internal fun computeLetterOffsetInDrawer(
  * Keeps the search field and A–Z letter jump bar pinned at the top while the grouped app list
  * scrolls underneath.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun AlphabeticalAppDrawerSheet(
     installedApps: List<LauncherAppInfo>,
@@ -424,6 +426,8 @@ fun AlphabeticalAppDrawerSheet(
                             ) { app ->
                                 val isPinned = app.packageName in pinnedPackages
                                 val rowShape = RoundedCornerShape(14.dp)
+                                var showActions by remember { mutableStateOf(false) }
+                                if (showActions) AppActionsDialog(app = app, onDismiss = { showActions = false })
                                 Surface(
                                     shape = rowShape,
                                     color = palette.elevatedSurface,
@@ -437,12 +441,15 @@ fun AlphabeticalAppDrawerSheet(
                                             strokeWidth = 1.dp,
                                             intensity = if (isPinned) CalmBorderIntensity.AMBIENT else CalmBorderIntensity.SUBTLE
                                         )
-                                        .clickable {
-                                            focusManager.clearFocus(force = true)
-                                            keyboardController?.hide()
-                                            onLaunchApp(app)
-                                            onDismiss()
-                                        }
+                                        .combinedClickable(
+                                            onClick = {
+                                                focusManager.clearFocus(force = true)
+                                                keyboardController?.hide()
+                                                onLaunchApp(app)
+                                                onDismiss()
+                                            },
+                                            onLongClick = { showActions = true }
+                                        )
                                         .testTag("alphabetical_drawer_app_${app.packageName}")
                                 ) {
                                     Row(

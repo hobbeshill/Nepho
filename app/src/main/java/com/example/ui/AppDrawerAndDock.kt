@@ -5,6 +5,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -160,6 +162,7 @@ fun AppIconBadge(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 fun LazyListScope.appDrawerSectionItems(
     totalInstalledCount: Int,
     searchQuery: String,
@@ -410,6 +413,8 @@ fun LazyListScope.appDrawerSectionItems(
                 val palette = LocalNephoPalette.current
                 val isPinned = app.packageName in pinnedPackages
                 val rowShape = RoundedCornerShape(14.dp)
+                var showActions by remember { mutableStateOf(false) }
+                if (showActions) AppActionsDialog(app = app, onDismiss = { showActions = false })
                 Surface(
                     shape = rowShape,
                     color = palette.surface,
@@ -423,7 +428,10 @@ fun LazyListScope.appDrawerSectionItems(
                             strokeWidth = 1.dp,
                             intensity = if (isPinned) CalmBorderIntensity.AMBIENT else CalmBorderIntensity.SUBTLE
                         )
-                        .clickable { onLaunchApp(app) }
+                        .combinedClickable(
+                            onClick = { onLaunchApp(app) },
+                            onLongClick = { showActions = true }
+                        )
                         .testTag("drawer_app_row_${app.packageName}")
                 ) {
                     Row(
