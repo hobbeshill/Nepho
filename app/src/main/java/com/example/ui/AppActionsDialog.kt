@@ -19,7 +19,7 @@ import com.example.R
 import com.example.launcher.LauncherAppInfo
 
 /**
- * Long-press actions for an app: uninstall, clear data (via the system App info screen,
+ * Long-press actions for an app: clear data / uninstall (via the system App info screen,
  * since Android does not let third-party apps clear other apps' data), and notification settings.
  */
 @Composable
@@ -33,10 +33,6 @@ fun AppActionsDialog(
         title = { Text(app.label) },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                ActionRow(R.string.app_action_uninstall, "app_action_uninstall") {
-                    startSafely(context, Intent(Intent.ACTION_DELETE, packageUri(app)))
-                    onDismiss()
-                }
                 ActionRow(R.string.app_action_clear_data, "app_action_clear_data") {
                     startSafely(context, appDetailsIntent(app))
                     onDismiss()
