@@ -515,6 +515,12 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateTaskText(taskId: Long, text: String) {
+        viewModelScope.launch {
+            repository.updateTaskText(taskId, text)
+        }
+    }
+
     fun deleteTask(taskId: Long) {
         viewModelScope.launch {
             repository.deleteTask(taskId)

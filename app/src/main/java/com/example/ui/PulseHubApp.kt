@@ -832,6 +832,7 @@ fun NephoApp(
                                         tasks = tasks,
                                         onAddTask = viewModel::addTask,
                                         onToggleTask = viewModel::toggleTaskCompleted,
+                                        onEditTask = viewModel::updateTaskText,
                                         onDeleteTask = viewModel::deleteTask,
                                         onClearCompleted = viewModel::clearCompletedTasks,
                                         onReorderTasks = viewModel::reorderTasks,

@@ -1025,6 +1025,12 @@ class PulseRepository private constructor(
         )
     }
 
+    suspend fun updateTaskText(id: Long, text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        dao.updateTaskText(id, clean)
+    }
+
     suspend fun reorderTasks(orderedTaskIds: List<Long>) {
         if (orderedTaskIds.isEmpty()) return
         dao.updateTasksSortOrder(orderedTaskIds)
