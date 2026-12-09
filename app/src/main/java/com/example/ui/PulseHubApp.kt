@@ -1364,7 +1364,6 @@ fun NephoApp(
                 // Faint brand watermark behind all home content
                 NephoLogoWatermark(modifier = Modifier.align(Alignment.Center))
 
-                val allSectionsMinimized = areAllVisibleSectionsMinimized(homeSections)
                 val isFeedEmpty = metrics.totalInWindow == 0
                 val inboxShowingEmptyQuote = homeSections.showInbox &&
                     !homeSections.isMinimized(HomeSectionId.INBOX) &&
@@ -1375,8 +1374,7 @@ fun NephoApp(
                     !unreadOnly &&
                     !hasLinksOnly &&
                     isNotificationAccessGranted
-                val showHomeCanvasQuote = allSectionsMinimized ||
-                    (isFeedEmpty && !inboxShowingEmptyQuote && selectedTab != PulseTab.QUIET)
+                val showHomeCanvasQuote = !inboxShowingEmptyQuote
                 val enablePullToCheck = !priorityShieldPrefs.enabled || selectedTab == PulseTab.QUIET
 
                 if (isLandscapeSplit) {
