@@ -97,15 +97,39 @@ enum class MusicMood(
     }
 }
 
-/** Beat/loudness data shared between the audio capture thread and the render loop. */
+/** Beat, band and song-energy data shared between the audio capture thread and the render loop. */
 class MusicSignal {
     @Volatile var live: Boolean = false
     @Volatile var level: Float = 0f
     @Volatile var bass: Float = 0f
+    @Volatile var low: Float = 0f
+    @Volatile var mid: Float = 0f
+    @Volatile var high: Float = 0f
     @Volatile var lastBeatNanos: Long = 0L
-    val spectrum = FloatArray(BANDS)
+    @Volatile var lastMidBeatNanos: Long = 0L
+    @Volatile var lastHighBeatNanos: Long = 0L
+    @Volatile var lastDropNanos: Long = 0L
 
-    private var bassAverage = 0f
+    /** 0..1 rise of recent energy over the song's longer-term average (a build-up). */
+    @Volatile var build: Float = 0f
+    val spectrum = FloatArray(BANDS)
+    val wave = FloatArray(WAVE_POINTS)
+
+    private val prevRaw = FloatArray(BANDS)
+    private val fluxAverage = FloatArray(GROUPS)
+    private val lastGroupBeat = LongArray(GROUPS)
+    private var energyFast = 0f
+    private var energyMedium = 0f
+    private var energySlow = 0f
+    private var lastQuietNanos = 0L
+
+    fun onWaveform(bytes: ByteArray) {
+        if (bytes.isEmpty()) return
+        for (i in 0 until WAVE_POINTS) {
+            val sample = ((bytes[i * bytes.size / WAVE_POINTS].toInt() and 0xFF) - 128) / 128f
+            wave[i] = wave[i] * 0.4f + sample * 0.6f
+        }
+    }
 
     fun onSpectrum(fft: ByteArray) {
         val bins = fft.size / 2
@@ -114,33 +138,92 @@ class MusicSignal {
 
         var bassSum = 0f
         for (k in 1..3) bassSum += mag(k)
-        val bassNow = (bassSum / 3f).coerceIn(0f, 1f)
+        bass = (bassSum / 3f).coerceIn(0f, 1f)
 
+        val groupFlux = FloatArray(GROUPS)
+        val groupLevel = FloatArray(GROUPS)
+        val groupSize = IntArray(GROUPS)
         var total = 0f
         for (band in 0 until BANDS) {
             val from = max(1, (bins.toFloat().pow(band / BANDS.toFloat())).toInt())
             val to = max(from + 1, (bins.toFloat().pow((band + 1) / BANDS.toFloat())).toInt())
             var sum = 0f
             for (k in from until min(to, bins)) sum += mag(k)
-            val v = (sum / (to - from)).coerceIn(0f, 1f)
+            val raw = (sum / (to - from)).coerceIn(0f, 1f)
+
+            val group = groupOf(band)
+            groupFlux[group] += max(0f, raw - prevRaw[band])
+            groupLevel[group] += raw
+            groupSize[group]++
+            prevRaw[band] = raw
+
             val prev = spectrum[band]
-            spectrum[band] = if (v > prev) v else prev * 0.85f + v * 0.15f
+            spectrum[band] = if (raw > prev) raw else prev * 0.85f + raw * 0.15f
             total += spectrum[band]
         }
         level = (total / BANDS * 2.5f).coerceIn(0f, 1f)
-        bass = bassNow
+        low = (groupLevel[0] / groupSize[0] * 3f).coerceIn(0f, 1f)
+        mid = (groupLevel[1] / groupSize[1] * 3f).coerceIn(0f, 1f)
+        high = (groupLevel[2] / groupSize[2] * 3f).coerceIn(0f, 1f)
 
         val now = System.nanoTime()
-        if (bassNow > 0.12f && bassNow > bassAverage * 1.4f && now - lastBeatNanos > 220_000_000L) {
-            lastBeatNanos = now
+        // Each band group fires on its own spectral flux so vocals, snares and hats register too.
+        for (g in 0 until GROUPS) {
+            val flux = groupFlux[g] / groupSize[g]
+            val cooldown = GROUP_COOLDOWN_NANOS[g]
+            val fired = flux > fluxAverage[g] * 1.6f + 0.015f && now - lastGroupBeat[g] > cooldown
+            if (fired) {
+                lastGroupBeat[g] = now
+                when (g) {
+                    0 -> lastBeatNanos = now
+                    1 -> lastMidBeatNanos = now
+                    else -> lastHighBeatNanos = now
+                }
+            }
+            fluxAverage[g] = fluxAverage[g] * 0.9f + flux * 0.1f
         }
-        bassAverage = bassAverage * 0.9f + bassNow * 0.1f
+
+        // Fast/medium/slow energy averages expose builds and drops across several seconds.
+        energyFast += (level - energyFast) * 0.3f
+        energyMedium += (level - energyMedium) * 0.06f
+        energySlow += (level - energySlow) * 0.012f
+        build = ((energyMedium - energySlow) * 5f).coerceIn(0f, 1f)
+
+        if (energyFast < energySlow * 0.8f) lastQuietNanos = now
+        val recentlyQuiet = now - lastQuietNanos < 3_000_000_000L
+        if (recentlyQuiet && energySlow > 0.04f && energyFast > energySlow * 1.5f + 0.04f &&
+            now - lastDropNanos > 6_000_000_000L
+        ) {
+            lastDropNanos = now
+        }
         live = true
+    }
+
+    private fun groupOf(band: Int): Int = when {
+        band < 3 -> 0
+        band < 10 -> 1
+        else -> 2
     }
 
     companion object {
         const val BANDS = 16
+        const val WAVE_POINTS = 64
+        private const val GROUPS = 3
+        private val GROUP_COOLDOWN_NANOS = longArrayOf(220_000_000L, 180_000_000L, 120_000_000L)
     }
+}
+
+/** Smoothed, decaying values the renderer reads each frame. */
+private class VisualDynamics {
+    var pulse = 0f
+    var midPulse = 0f
+    var highPulse = 0f
+    var dropFlash = 0f
+    var build = 0f
+    var level = 0f
+    var low = 0f
+    var mid = 0f
+    var high = 0f
 }
 
 private class VisualParticle {
@@ -180,13 +263,15 @@ fun MusicVisualOverlay(
                     captureSize = Visualizer.getCaptureSizeRange()[0].coerceAtLeast(256)
                     setDataCaptureListener(
                         object : Visualizer.OnDataCaptureListener {
-                            override fun onWaveFormDataCapture(v: Visualizer?, w: ByteArray?, r: Int) = Unit
+                            override fun onWaveFormDataCapture(v: Visualizer?, w: ByteArray?, r: Int) {
+                                if (w != null) signal.onWaveform(w)
+                            }
                             override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, r: Int) {
                                 if (fft != null) signal.onSpectrum(fft)
                             }
                         },
                         Visualizer.getMaxCaptureRate() / 2,
-                        false,
+                        true,
                         true
                     )
                     enabled = true
@@ -205,15 +290,18 @@ fun MusicVisualOverlay(
     val particles = remember { ArrayList<VisualParticle>() }
     var frameNanos by remember { mutableLongStateOf(0L) }
     val canvasSize = remember { SizeHolder() }
-    val pulse = remember { FloatHolder() }
-    val smoothLevel = remember { FloatHolder() }
+    val dyn = remember { VisualDynamics() }
 
     LaunchedEffect(mood, accent) {
         particles.clear()
         val rng = Random(System.nanoTime())
         var last = 0L
         var seenBeat = signal.lastBeatNanos
+        var seenMid = signal.lastMidBeatNanos
+        var seenHigh = signal.lastHighBeatNanos
+        var seenDrop = signal.lastDropNanos
         var syntheticBeatNanos = 0L
+        var syntheticBeatCount = 0
         while (true) {
             androidx.compose.runtime.withFrameNanos { now ->
                 val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceIn(0f, 0.05f)
@@ -222,26 +310,51 @@ fun MusicVisualOverlay(
                 val live = signal.live
                 val wall = System.nanoTime()
                 var beat = false
+                var highBeat = false
+                var drop = false
                 if (live) {
                     if (signal.lastBeatNanos != seenBeat) {
                         seenBeat = signal.lastBeatNanos
                         beat = true
+                    }
+                    if (signal.lastMidBeatNanos != seenMid) {
+                        seenMid = signal.lastMidBeatNanos
+                        dyn.midPulse = 0.8f
+                    }
+                    if (signal.lastHighBeatNanos != seenHigh) {
+                        seenHigh = signal.lastHighBeatNanos
+                        highBeat = true
+                        dyn.highPulse = 1f
+                    }
+                    if (signal.lastDropNanos != seenDrop) {
+                        seenDrop = signal.lastDropNanos
+                        drop = true
+                        dyn.dropFlash = 1f
                     }
                 } else {
                     val interval = (60e9f / mood.bpm).toLong()
                     if (wall - syntheticBeatNanos >= interval) {
                         syntheticBeatNanos = wall
                         beat = true
+                        syntheticBeatCount++
+                        if (syntheticBeatCount % 2 == 0) dyn.midPulse = 0.5f
                     }
                 }
-                if (beat) pulse.value = mood.beatStrength
+                if (beat) dyn.pulse = mood.beatStrength
                 // Decay keeps flashes soft and well under photosensitive strobe rates.
-                pulse.value *= exp(-dt * 5f)
+                dyn.pulse *= exp(-dt * 5f)
+                dyn.midPulse *= exp(-dt * 7f)
+                dyn.highPulse *= exp(-dt * 10f)
+                dyn.dropFlash *= exp(-dt * 1.6f)
 
-                val targetLevel = if (live) signal.level else 0.35f + 0.25f * mood.intensity
-                smoothLevel.value += (targetLevel - smoothLevel.value) * min(1f, dt * 4f)
+                val follow = min(1f, dt * 4f)
+                dyn.level += ((if (live) signal.level else 0.35f + 0.25f * mood.intensity) - dyn.level) * follow
+                dyn.low += ((if (live) signal.low else 0f) - dyn.low) * follow
+                dyn.mid += ((if (live) signal.mid else 0f) - dyn.mid) * follow
+                dyn.high += ((if (live) signal.high else 0f) - dyn.high) * follow
+                dyn.build += ((if (live) signal.build else 0f) - dyn.build) * min(1f, dt * 1.5f)
 
-                stepParticles(particles, mood, canvasSize.value, dt, beat, pulse.value, smoothLevel.value, rng, accent)
+                stepParticles(particles, mood, canvasSize.value, dt, beat, highBeat, drop, dyn, rng, accent)
                 frameNanos = now
             }
         }
@@ -250,7 +363,7 @@ fun MusicVisualOverlay(
     Canvas(modifier.fillMaxSize()) {
         canvasSize.value = size
         val t = frameNanos / 1e9f
-        drawMood(mood, particles, pulse.value, smoothLevel.value, signal, t, accent)
+        drawMood(mood, particles, dyn, signal, t, accent)
     }
 }
 
@@ -260,8 +373,9 @@ private fun stepParticles(
     size: Size,
     dt: Float,
     beat: Boolean,
-    pulse: Float,
-    level: Float,
+    highBeat: Boolean,
+    drop: Boolean,
+    dyn: VisualDynamics,
     rng: Random,
     accent: Color
 ) {
@@ -270,13 +384,15 @@ private fun stepParticles(
     while (it.hasNext()) {
         val p = it.next()
         p.life -= dt
-        p.x += p.vx * dt + sin(p.phase + p.life * 2f) * 6f * dt
-        p.y += p.vy * dt
+        // Mids and build-ups speed up everything already in flight.
+        val speed = 1f + 1.2f * dyn.mid + 0.8f * dyn.build
+        p.x += p.vx * dt * speed + sin(p.phase + p.life * 2f) * 6f * dt
+        p.y += p.vy * dt * speed
         if (p.life <= 0f) it.remove()
     }
 
-    val cap = 110
-    val rate = mood.intensity * (0.6f + level) // particles per frame budget scale
+    val cap = 170
+    val rate = mood.intensity * (0.6f + dyn.level) * (1f + dyn.build) // particles per frame budget scale
     fun spawn(x: Float, y: Float, vx: Float, vy: Float, sz: Float, life: Float, c: Color) {
         if (list.size >= cap) return
         list.add(VisualParticle().apply {
@@ -319,6 +435,22 @@ private fun stepParticles(
             )
         }
     }
+    if (highBeat) {
+        repeat(2) {
+            spawn(
+                rng.nextFloat() * w, rng.nextFloat() * h, 0f, 0f,
+                1.5f + rng.nextFloat() * 1.5f, 0.35f + rng.nextFloat() * 0.25f, mood.tertiary
+            )
+        }
+    }
+    if (drop) {
+        repeat(36) {
+            spawn(
+                rng.nextFloat() * w, h * (0.5f + rng.nextFloat() * 0.5f), (rng.nextFloat() - 0.5f) * 260f,
+                -(200f + rng.nextFloat() * 420f), 2f + rng.nextFloat() * 4f, 1.2f + rng.nextFloat() * 1.2f, pick()
+            )
+        }
+    }
     if (beat) {
         val burst = when (mood) {
             MusicMood.METAL -> 10
@@ -338,12 +470,13 @@ private fun stepParticles(
 private fun DrawScope.drawMood(
     mood: MusicMood,
     particles: List<VisualParticle>,
-    pulse: Float,
-    level: Float,
+    dyn: VisualDynamics,
     signal: MusicSignal,
     t: Float,
     accent: Color
 ) {
+    val pulse = dyn.pulse
+    val level = dyn.level
     val w = size.width
     val h = size.height
     val glowColor = when (mood) {
@@ -352,7 +485,8 @@ private fun DrawScope.drawMood(
     }
 
     // Beat-synced edge glow across the whole screen.
-    val glowAlpha = ((0.05f + 0.07f * level) * mood.intensity + 0.2f * pulse * mood.intensity).coerceAtMost(0.34f)
+    val glowAlpha = ((0.05f + 0.07f * level + 0.08f * dyn.build) * mood.intensity +
+        0.2f * pulse * mood.intensity + 0.12f * dyn.dropFlash).coerceAtMost(0.4f)
     drawRect(
         brush = Brush.radialGradient(
             colors = listOf(Color.Transparent, glowColor.copy(alpha = glowAlpha)),
@@ -388,32 +522,37 @@ private fun DrawScope.drawMood(
             for (i in 0 until bulbs) {
                 val x = w * (i + 0.5f) / bulbs
                 val y = 6.dp.toPx() + 6.dp.toPx() * sin(i * 0.9f + t * 0.8f)
-                val twinkle = 0.45f + 0.35f * sin(t * 2f + i * 1.7f) + 0.25f * pulse
+                val twinkle = 0.45f + 0.35f * sin(t * 2f + i * 1.7f) + 0.25f * pulse + 0.3f * dyn.highPulse
                 val c = colors[i % 3].copy(alpha = twinkle.coerceIn(0.15f, 0.95f))
                 drawCircle(c.copy(alpha = c.alpha * 0.35f), 9.dp.toPx(), Offset(x, y))
                 drawCircle(c, 3.5.dp.toPx(), Offset(x, y))
             }
         }
         MusicMood.LOFI, MusicMood.CLASSICAL -> Unit
-        else -> drawSpectrum(mood, signal, pulse, level, t)
+        else -> drawSpectrum(mood, signal, dyn, t)
     }
+
+    drawWaveform(mood, signal, dyn, t, accent)
 
     for (p in particles) {
         val age = (p.life / p.maxLife).coerceIn(0f, 1f)
         val fade = min(age * 3f, 1f) * min((1f - age) * 6f + 0.2f, 1f)
         val alpha = fade * when (mood) {
             MusicMood.LOFI, MusicMood.CLASSICAL -> 0.16f
-            MusicMood.COUNTRY -> 0.35f + 0.4f * (0.5f + 0.5f * sin(t * 3f + p.phase))
+            MusicMood.COUNTRY -> (0.35f + 0.4f * (0.5f + 0.5f * sin(t * 3f + p.phase)) + 0.3f * dyn.highPulse).coerceAtMost(1f)
             else -> 0.75f
         }
         when (mood) {
-            MusicMood.LOFI, MusicMood.CLASSICAL -> drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(p.color.copy(alpha = alpha), Color.Transparent),
-                    center = Offset(p.x, p.y), radius = p.size
-                ),
-                radius = p.size, center = Offset(p.x, p.y)
-            )
+            MusicMood.LOFI, MusicMood.CLASSICAL -> {
+                val r = p.size * (1f + 0.5f * dyn.low)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(p.color.copy(alpha = (alpha * (1f + dyn.low)).coerceAtMost(0.4f)), Color.Transparent),
+                        center = Offset(p.x, p.y), radius = r
+                    ),
+                    radius = r, center = Offset(p.x, p.y)
+                )
+            }
             MusicMood.METAL, MusicMood.ROCK -> drawLine(
                 color = p.color.copy(alpha = alpha),
                 start = Offset(p.x, p.y),
@@ -431,10 +570,11 @@ private fun DrawScope.drawMood(
 private fun DrawScope.drawSpectrum(
     mood: MusicMood,
     signal: MusicSignal,
-    pulse: Float,
-    level: Float,
+    dyn: VisualDynamics,
     t: Float
 ) {
+    val pulse = dyn.pulse
+    val level = dyn.level
     val bands = MusicSignal.BANDS
     val barW = size.width / bands
     val maxH = size.height * 0.12f
@@ -447,9 +587,13 @@ private fun DrawScope.drawSpectrum(
             (0.25f + 0.55f * wobble) * (0.4f + 0.6f * pulse) * level
         }
         val bh = (maxH * v.coerceIn(0f, 1f)).coerceAtLeast(2f)
-        val c = if (i % 2 == 0) mood.primary else mood.secondary
+        val (c, hit) = when {
+            i < 3 -> mood.primary to dyn.pulse
+            i < 10 -> mood.secondary to dyn.midPulse
+            else -> mood.tertiary to dyn.highPulse
+        }
         drawRect(
-            color = c.copy(alpha = 0.32f),
+            color = c.copy(alpha = (0.3f + 0.35f * hit).coerceAtMost(0.7f)),
             topLeft = Offset(i * barW + barW * 0.15f, size.height - bh),
             size = Size(barW * 0.7f, bh)
         )
@@ -459,3 +603,43 @@ private fun DrawScope.drawSpectrum(
 private class FloatHolder { var value = 0f }
 
 private class SizeHolder { var value: Size = Size.Zero }
+
+/** Live oscilloscope-style line of the actual output waveform, with a tempo-driven fallback. */
+private fun DrawScope.drawWaveform(
+    mood: MusicMood,
+    signal: MusicSignal,
+    dyn: VisualDynamics,
+    t: Float,
+    accent: Color
+) {
+    val points = MusicSignal.WAVE_POINTS
+    val baseline = size.height * 0.82f
+    val amplitude = size.height * (0.035f + 0.045f * dyn.level + 0.02f * dyn.pulse) * (0.6f + 0.6f * mood.intensity)
+    val beatRate = 2f * PI.toFloat() * mood.bpm / 60f
+
+    fun sampleAt(i: Int): Float = if (signal.live) {
+        signal.wave[i].coerceIn(-1f, 1f) * 2.2f
+    } else {
+        val x = i / (points - 1f)
+        (sin(x * 9f + t * 2.2f) * 0.5f + sin(x * 23f - t * 3.1f) * 0.25f) *
+            (0.4f + 0.6f * (0.5f + 0.5f * sin(t * beatRate / 2f)))
+    }
+
+    val path = androidx.compose.ui.graphics.Path()
+    var prevX = 0f
+    var prevY = baseline + sampleAt(0).coerceIn(-1f, 1f) * amplitude
+    path.moveTo(prevX, prevY)
+    for (i in 1 until points) {
+        val x = size.width * i / (points - 1f)
+        val y = baseline + sampleAt(i).coerceIn(-1f, 1f) * amplitude
+        path.quadraticTo(prevX, prevY, (prevX + x) / 2f, (prevY + y) / 2f)
+        prevX = x
+        prevY = y
+    }
+    path.lineTo(prevX, prevY)
+
+    val brush = Brush.horizontalGradient(listOf(mood.primary, accent, mood.secondary, mood.tertiary))
+    val alpha = (0.45f + 0.3f * dyn.pulse + 0.2f * dyn.dropFlash).coerceAtMost(0.9f)
+    drawPath(path, brush, alpha = alpha * 0.3f, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 7.dp.toPx()))
+    drawPath(path, brush, alpha = alpha, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
+}
