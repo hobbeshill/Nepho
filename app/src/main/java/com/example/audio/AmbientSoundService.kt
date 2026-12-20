@@ -135,7 +135,8 @@ class AmbientSoundService : Service() {
                         break
                     }
                 }
-            } catch (error: IllegalStateException) {
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
                 reportPlaybackFailure(this@AmbientSoundService, error)
                 stopSelf()
             } finally {

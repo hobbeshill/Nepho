@@ -113,7 +113,6 @@ class MusicSignal {
     /** 0..1 rise of recent energy over the song's longer-term average (a build-up). */
     @Volatile var build: Float = 0f
     val spectrum = FloatArray(BANDS)
-    val wave = FloatArray(WAVE_POINTS)
 
     private val prevRaw = FloatArray(BANDS)
     private val fluxAverage = FloatArray(GROUPS)
@@ -122,14 +121,6 @@ class MusicSignal {
     private var energyMedium = 0f
     private var energySlow = 0f
     private var lastQuietNanos = 0L
-
-    fun onWaveform(bytes: ByteArray) {
-        if (bytes.isEmpty()) return
-        for (i in 0 until WAVE_POINTS) {
-            val sample = ((bytes[i * bytes.size / WAVE_POINTS].toInt() and 0xFF) - 128) / 128f
-            wave[i] = wave[i] * 0.4f + sample * 0.6f
-        }
-    }
 
     fun onSpectrum(fft: ByteArray) {
         val bins = fft.size / 2
@@ -207,7 +198,6 @@ class MusicSignal {
 
     companion object {
         const val BANDS = 16
-        const val WAVE_POINTS = 64
         private const val GROUPS = 3
         private val GROUP_COOLDOWN_NANOS = longArrayOf(220_000_000L, 180_000_000L, 120_000_000L)
     }
@@ -224,6 +214,38 @@ private class VisualDynamics {
     var low = 0f
     var mid = 0f
     var high = 0f
+}
+
+/** Long-lived bokeh orb; [depth] 0 (far, small, dim, slow) to 1 (near, large, soft, fast). */
+private class BokehOrb(
+    var x: Float,
+    var y: Float,
+    val depth: Float,
+    val radius: Float,
+    val speed: Float,
+    val color: Color,
+    val phase: Float
+)
+
+private fun buildOrbs(mood: MusicMood, accent: Color, size: Size, density: Float, rng: Random): List<BokehOrb> {
+    val palette = listOf(mood.primary, mood.secondary, mood.tertiary, accent)
+    val count = (30 * density).toInt()
+    return List(count) { i ->
+        val depth = when {
+            i % 3 == 0 -> 0.15f + rng.nextFloat() * 0.2f
+            i % 3 == 1 -> 0.45f + rng.nextFloat() * 0.2f
+            else -> 0.8f + rng.nextFloat() * 0.2f
+        }
+        BokehOrb(
+            x = rng.nextFloat() * size.width,
+            y = rng.nextFloat() * size.height,
+            depth = depth,
+            radius = (6f + depth * depth * 70f) * (0.7f + rng.nextFloat() * 0.6f),
+            speed = 4f + depth * 22f,
+            color = palette[rng.nextInt(palette.size)],
+            phase = rng.nextFloat() * 6.28f
+        )
+    }.sortedBy { it.depth }
 }
 
 private class VisualParticle {
@@ -263,15 +285,13 @@ fun MusicVisualOverlay(
                     captureSize = Visualizer.getCaptureSizeRange()[0].coerceAtLeast(256)
                     setDataCaptureListener(
                         object : Visualizer.OnDataCaptureListener {
-                            override fun onWaveFormDataCapture(v: Visualizer?, w: ByteArray?, r: Int) {
-                                if (w != null) signal.onWaveform(w)
-                            }
+                            override fun onWaveFormDataCapture(v: Visualizer?, w: ByteArray?, r: Int) = Unit
                             override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, r: Int) {
                                 if (fft != null) signal.onSpectrum(fft)
                             }
                         },
                         Visualizer.getMaxCaptureRate() / 2,
-                        true,
+                        false,
                         true
                     )
                     enabled = true
@@ -291,9 +311,11 @@ fun MusicVisualOverlay(
     var frameNanos by remember { mutableLongStateOf(0L) }
     val canvasSize = remember { SizeHolder() }
     val dyn = remember { VisualDynamics() }
+    val orbs = remember { ArrayList<BokehOrb>() }
 
     LaunchedEffect(mood, accent) {
         particles.clear()
+        orbs.clear()
         val rng = Random(System.nanoTime())
         var last = 0L
         var seenBeat = signal.lastBeatNanos
@@ -354,7 +376,20 @@ fun MusicVisualOverlay(
                 dyn.high += ((if (live) signal.high else 0f) - dyn.high) * follow
                 dyn.build += ((if (live) signal.build else 0f) - dyn.build) * min(1f, dt * 1.5f)
 
-                stepParticles(particles, mood, canvasSize.value, dt, beat, highBeat, drop, dyn, rng, accent)
+                val sz = canvasSize.value
+                if (orbs.isEmpty() && sz.width > 0f) {
+                    orbs.addAll(buildOrbs(mood, accent, sz, 1f, rng))
+                }
+                for (o in orbs) {
+                    val v = o.speed * (1f + 0.8f * dyn.build + 0.5f * dyn.mid)
+                    o.y -= v * dt * 0.5f
+                    o.x += sin(o.phase + last / 1e9f * 0.2f * (0.3f + o.depth)) * v * dt * 0.6f
+                    val margin = o.radius * 2f
+                    if (o.y < -margin) { o.y = sz.height + margin; o.x = rng.nextFloat() * sz.width }
+                    if (o.x < -margin) o.x = sz.width + margin
+                    if (o.x > sz.width + margin) o.x = -margin
+                }
+                stepParticles(particles, mood, sz, dt, beat, highBeat, drop, dyn, rng, accent)
                 frameNanos = now
             }
         }
@@ -363,7 +398,7 @@ fun MusicVisualOverlay(
     Canvas(modifier.fillMaxSize()) {
         canvasSize.value = size
         val t = frameNanos / 1e9f
-        drawMood(mood, particles, dyn, signal, t, accent)
+        drawMood(mood, particles, orbs, dyn, t, accent)
     }
 }
 
@@ -470,8 +505,8 @@ private fun stepParticles(
 private fun DrawScope.drawMood(
     mood: MusicMood,
     particles: List<VisualParticle>,
+    orbs: List<BokehOrb>,
     dyn: VisualDynamics,
-    signal: MusicSignal,
     t: Float,
     accent: Color
 ) {
@@ -528,11 +563,11 @@ private fun DrawScope.drawMood(
                 drawCircle(c, 3.5.dp.toPx(), Offset(x, y))
             }
         }
-        MusicMood.LOFI, MusicMood.CLASSICAL -> Unit
-        else -> drawSpectrum(mood, signal, dyn, t)
+        else -> Unit
     }
 
-    drawWaveform(mood, signal, dyn, t, accent)
+    drawMist(mood, dyn, t)
+    drawOrbs(orbs, dyn, t, near = false)
 
     for (p in particles) {
         val age = (p.life / p.maxLife).coerceIn(0f, 1f)
@@ -565,81 +600,61 @@ private fun DrawScope.drawMood(
             }
         }
     }
+
+    drawOrbs(orbs, dyn, t, near = true)
 }
 
-private fun DrawScope.drawSpectrum(
-    mood: MusicMood,
-    signal: MusicSignal,
-    dyn: VisualDynamics,
-    t: Float
-) {
-    val pulse = dyn.pulse
-    val level = dyn.level
-    val bands = MusicSignal.BANDS
-    val barW = size.width / bands
-    val maxH = size.height * 0.12f
-    for (i in 0 until bands) {
-        val v = if (signal.live) {
-            signal.spectrum[i]
-        } else {
-            // Mood-tempo shimmer when real audio can't be analysed.
-            val wobble = 0.5f + 0.5f * sin(t * (2f * PI.toFloat() * mood.bpm / 60f / 2f) + i * 0.7f)
-            (0.25f + 0.55f * wobble) * (0.4f + 0.6f * pulse) * level
-        }
-        val bh = (maxH * v.coerceIn(0f, 1f)).coerceAtLeast(2f)
-        val (c, hit) = when {
-            i < 3 -> mood.primary to dyn.pulse
-            i < 10 -> mood.secondary to dyn.midPulse
-            else -> mood.tertiary to dyn.highPulse
-        }
-        drawRect(
-            color = c.copy(alpha = (0.3f + 0.35f * hit).coerceAtMost(0.7f)),
-            topLeft = Offset(i * barW + barW * 0.15f, size.height - bh),
-            size = Size(barW * 0.7f, bh)
+/** Slow, wide haze bands behind the content that add atmospheric depth. */
+private fun DrawScope.drawMist(mood: MusicMood, dyn: VisualDynamics, t: Float) {
+    val w = size.width
+    val h = size.height
+    val layers = listOf(
+        Triple(0.30f, mood.secondary, 0.020f),
+        Triple(0.62f, mood.primary, 0.030f),
+        Triple(0.90f, mood.tertiary, 0.025f)
+    )
+    layers.forEachIndexed { i, (yFrac, color, speed) ->
+        val cx = w * (0.5f + 0.35f * sin(t * speed * 6.28f + i * 2f))
+        val cy = h * (yFrac + 0.03f * sin(t * 0.2f + i))
+        val radius = w * (0.9f + 0.1f * dyn.low)
+        val alpha = 0.05f + 0.05f * dyn.level + 0.03f * dyn.pulse
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(color.copy(alpha = alpha), Color.Transparent),
+                center = Offset(cx, cy), radius = radius
+            ),
+            radius = radius, center = Offset(cx, cy)
         )
+    }
+}
+
+/** Far orbs are small and dim; near orbs are large, soft and ringed, which reads as depth of field. */
+private fun DrawScope.drawOrbs(orbs: List<BokehOrb>, dyn: VisualDynamics, t: Float, near: Boolean) {
+    for (o in orbs) {
+        if ((o.depth >= 0.75f) != near) continue
+        val swell = 1f + 0.15f * dyn.low * o.depth + 0.08f * dyn.pulse
+        val r = o.radius.dp.toPx() / 2.2f * swell
+        val twinkle = 0.75f + 0.25f * sin(t * (0.6f + o.depth) + o.phase)
+        val base = 0.10f + 0.14f * (1f - o.depth)
+        val alpha = ((base + 0.10f * dyn.pulse * o.depth + 0.05f * dyn.build) * twinkle).coerceAtMost(0.4f)
+        val c = Offset(o.x, o.y)
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(o.color.copy(alpha = alpha), o.color.copy(alpha = alpha * 0.35f), Color.Transparent),
+                center = c, radius = r
+            ),
+            radius = r, center = c
+        )
+        if (o.depth >= 0.45f) {
+            drawCircle(
+                color = o.color.copy(alpha = alpha * 0.9f),
+                radius = r * 0.82f, center = c,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2.dp.toPx())
+            )
+        }
     }
 }
 
 private class FloatHolder { var value = 0f }
 
 private class SizeHolder { var value: Size = Size.Zero }
-
-/** Live oscilloscope-style line of the actual output waveform, with a tempo-driven fallback. */
-private fun DrawScope.drawWaveform(
-    mood: MusicMood,
-    signal: MusicSignal,
-    dyn: VisualDynamics,
-    t: Float,
-    accent: Color
-) {
-    val points = MusicSignal.WAVE_POINTS
-    val baseline = size.height * 0.82f
-    val amplitude = size.height * (0.035f + 0.045f * dyn.level + 0.02f * dyn.pulse) * (0.6f + 0.6f * mood.intensity)
-    val beatRate = 2f * PI.toFloat() * mood.bpm / 60f
-
-    fun sampleAt(i: Int): Float = if (signal.live) {
-        signal.wave[i].coerceIn(-1f, 1f) * 2.2f
-    } else {
-        val x = i / (points - 1f)
-        (sin(x * 9f + t * 2.2f) * 0.5f + sin(x * 23f - t * 3.1f) * 0.25f) *
-            (0.4f + 0.6f * (0.5f + 0.5f * sin(t * beatRate / 2f)))
-    }
-
-    val path = androidx.compose.ui.graphics.Path()
-    var prevX = 0f
-    var prevY = baseline + sampleAt(0).coerceIn(-1f, 1f) * amplitude
-    path.moveTo(prevX, prevY)
-    for (i in 1 until points) {
-        val x = size.width * i / (points - 1f)
-        val y = baseline + sampleAt(i).coerceIn(-1f, 1f) * amplitude
-        path.quadraticTo(prevX, prevY, (prevX + x) / 2f, (prevY + y) / 2f)
-        prevX = x
-        prevY = y
-    }
-    path.lineTo(prevX, prevY)
-
-    val brush = Brush.horizontalGradient(listOf(mood.primary, accent, mood.secondary, mood.tertiary))
-    val alpha = (0.45f + 0.3f * dyn.pulse + 0.2f * dyn.dropFlash).coerceAtMost(0.9f)
-    drawPath(path, brush, alpha = alpha * 0.3f, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 7.dp.toPx()))
-    drawPath(path, brush, alpha = alpha, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
-}

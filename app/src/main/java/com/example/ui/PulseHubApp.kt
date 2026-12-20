@@ -250,16 +250,21 @@ fun NephoApp(
     }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(context, lifecycle, calmSoundPrefs.home) {
-        val controller = AmbientPlaybackController(
+    val ambientController = remember(context, lifecycle) {
+        AmbientPlaybackController(
             context = context,
             lifecycle = lifecycle,
-            settings = calmSoundPrefs.home,
+            initialSettings = calmSoundPrefs.home,
             allowBackgroundPlayback = false,
             silenceTouchSounds = soundEngine::silence
         )
-        controller.start()
-        onDispose { controller.stop() }
+    }
+    DisposableEffect(ambientController) {
+        ambientController.start()
+        onDispose { ambientController.stop() }
+    }
+    LaunchedEffect(ambientController, calmSoundPrefs.home) {
+        ambientController.updateSettings(calmSoundPrefs.home)
     }
     LaunchedEffect(calmSoundPrefs.home.touchFrequencyMultiplier, calmSoundPrefs.home.touchGain) {
         soundEngine.homeFrequencyMultiplier = calmSoundPrefs.home.touchFrequencyMultiplier

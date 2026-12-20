@@ -13,11 +13,12 @@ import com.example.data.local.AmbientSoundSettings
 internal class AmbientPlaybackController(
     private val context: Context,
     private val lifecycle: Lifecycle,
-    private val settings: AmbientSoundSettings,
+    initialSettings: AmbientSoundSettings,
     private val allowBackgroundPlayback: Boolean,
     private val silenceTouchSounds: () -> Unit,
     private val syncSoundscape: (AmbientSoundSettings?) -> Unit = { AmbientSoundService.sync(context, it) }
 ) {
+    private var settings: AmbientSoundSettings = initialSettings
     private val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     private val observer = LifecycleEventObserver { _, _ -> syncPlayback() }
     private val receiver = object : BroadcastReceiver() {
@@ -37,6 +38,13 @@ internal class AmbientPlaybackController(
             },
             ContextCompat.RECEIVER_EXPORTED
         )
+        syncPlayback()
+    }
+
+    /** Retunes the running soundscape in place so dragging a slider never restarts the service. */
+    fun updateSettings(newSettings: AmbientSoundSettings) {
+        if (newSettings == settings) return
+        settings = newSettings
         syncPlayback()
     }
 
