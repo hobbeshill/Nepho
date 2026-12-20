@@ -1,7 +1,6 @@
 package com.example.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -23,13 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -37,7 +34,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -769,8 +765,7 @@ fun areAllVisibleSectionsMinimized(homeSections: HomeSectionPrefs): Boolean {
 @Composable
 fun SoothingQuotesCard(
     modifier: Modifier = Modifier,
-    initialQuoteIndex: Int? = null,
-    onStartMeditation: (() -> Unit)? = null
+    initialQuoteIndex: Int? = null
 ) {
     val palette = LocalNephoPalette.current
     val lightingPhase = LocalCalmLightingPhase.current
@@ -811,8 +806,6 @@ fun SoothingQuotesCard(
         ReflectionCategory.CALM_NOTE -> R.string.reflection_category_calm_note
     }
     val cardShape = RoundedCornerShape(20.dp)
-    var showMeditationOption by rememberSaveable { mutableStateOf(false) }
-
     val cycleQuote = {
         if (sequentialMode) {
             sequentialIndex = SoothingQuotesCatalog.nextIndex(sequentialIndex)
@@ -846,8 +839,6 @@ fun SoothingQuotesCard(
             )
             .clickable {
                 cycleQuote()
-                // Tapping the reflection gently introduces the meditation session option
-                if (onStartMeditation != null) showMeditationOption = true
             }
             .testTag("soothing_quotes_card")
     ) {
@@ -1015,33 +1006,6 @@ fun SoothingQuotesCard(
                             text = stringResource(R.string.quotes_card_tap_hint),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                        )
-                    }
-                }
-            }
-
-            if (onStartMeditation != null) {
-                AnimatedVisibility(visible = showMeditationOption) {
-                    TextButton(
-                        onClick = onStartMeditation,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("quote_meditation_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.SelfImprovement,
-                            contentDescription = null,
-                            tint = palette.calmBlueBright,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.quotes_meditation_option),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.4.sp
-                            ),
-                            color = palette.calmBlueBright
                         )
                     }
                 }

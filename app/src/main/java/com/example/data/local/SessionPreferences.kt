@@ -97,13 +97,9 @@ enum class CalmBackdropStyle {
     OFF
 }
 
-/**
- * Noise bed layered beneath the ambient pads: brown is deepest, white is brightest,
- * and the rest are synthesized nature textures for sleep and meditation.
- */
+/** Optional low-frequency noise or synthesized nature texture layered beneath ambient pads. */
 enum class AmbientNoiseType {
     OFF,
-    WHITE,
     BROWN,
     PINK,
     RAIN,
@@ -111,7 +107,7 @@ enum class AmbientNoiseType {
     WIND
 }
 
-/** Continuous ambient soundscape settings for a single mode (home screen or meditation). */
+/** Continuous ambient soundscape settings for one playback profile. */
 data class AmbientSoundSettings(
     val padsEnabled: Boolean = true,
     val padVolume: Float = 1f,
@@ -165,7 +161,7 @@ data class AmbientSoundSettings(
                 (bowlsEnabled && bowlGain > 0f))
 }
 
-/** One-tap soundscape recipes tuned for falling asleep or for meditating. */
+/** One-tap soundscape recipes tuned for a quiet home screen. */
 enum class AmbientPreset(
     val forSleep: Boolean,
     private val padsEnabled: Boolean,
@@ -219,7 +215,7 @@ enum class AmbientPreset(
     }
 }
 
-/** Per-mode ambient soundscape preferences: home screen (sleep sounds) and meditation. */
+/** Per-screen ambient soundscape preferences. */
 data class CalmSoundPrefs(
     val home: AmbientSoundSettings = AmbientSoundSettings(),
     val meditation: AmbientSoundSettings = AmbientSoundSettings()
@@ -236,7 +232,11 @@ data class CalmVisualPrefs(
     val backdropStyle: CalmBackdropStyle = CalmBackdropStyle.SOFT_AURORA,
     val starlightParticlesEnabled: Boolean = true,
     val touchRipplesEnabled: Boolean = true,
-    val touchSoundsEnabled: Boolean = true
+    val touchSoundsEnabled: Boolean = true,
+    val accentRed: Float = 143f / 255f,
+    val accentGreen: Float = 168f / 255f,
+    val accentBlue: Float = 184f / 255f,
+    val customAccentEnabled: Boolean = false
 )
 
 /** Which optional home screen sections the user wants rendered, their order, and minimized states. */
@@ -246,6 +246,7 @@ data class HomeSectionPrefs(
     val showCalendar: Boolean = true,
     val showTasks: Boolean = true,
     val showInbox: Boolean = true,
+    val showQuotes: Boolean = true,
     val showAppDrawer: Boolean = true,
     val showShortcutDock: Boolean = true,
     val sectionOrder: List<HomeSectionId> = HomeSectionId.DEFAULT_ORDER,
@@ -322,6 +323,7 @@ class SessionPreferences(private val context: Context) {
         val HOME_SHOW_CALENDAR = booleanPreferencesKey("home_show_calendar")
         val HOME_SHOW_TASKS = booleanPreferencesKey("home_show_tasks")
         val HOME_SHOW_INBOX = booleanPreferencesKey("home_show_inbox")
+        val HOME_SHOW_QUOTES = booleanPreferencesKey("home_show_quotes")
         val HOME_SHOW_APP_DRAWER = booleanPreferencesKey("home_show_app_drawer")
         val HOME_SHOW_SHORTCUT_DOCK = booleanPreferencesKey("home_show_shortcut_dock")
         val HOME_SECTION_ORDER_JSON = stringPreferencesKey("home_section_order_json")
@@ -336,6 +338,10 @@ class SessionPreferences(private val context: Context) {
         val CALM_STARLIGHT_PARTICLES_ENABLED = booleanPreferencesKey("calm_starlight_particles_enabled")
         val CALM_TOUCH_RIPPLES_ENABLED = booleanPreferencesKey("calm_touch_ripples_enabled")
         val CALM_TOUCH_SOUNDS_ENABLED = booleanPreferencesKey("calm_touch_sounds_enabled")
+        val CALM_ACCENT_RED = floatPreferencesKey("calm_accent_red")
+        val CALM_ACCENT_GREEN = floatPreferencesKey("calm_accent_green")
+        val CALM_ACCENT_BLUE = floatPreferencesKey("calm_accent_blue")
+        val CALM_ACCENT_CUSTOMIZED = booleanPreferencesKey("calm_accent_customized")
         val CALM_SOUND_HOME_PADS_ENABLED = booleanPreferencesKey("calm_sound_home_pads_enabled")
         val CALM_SOUND_HOME_PAD_VOLUME = floatPreferencesKey("calm_sound_home_pad_volume")
         val CALM_SOUND_HOME_NOISE_TYPE = stringPreferencesKey("calm_sound_home_noise_type")
@@ -448,6 +454,7 @@ class SessionPreferences(private val context: Context) {
             showCalendar = prefs[Keys.HOME_SHOW_CALENDAR] ?: true,
             showTasks = prefs[Keys.HOME_SHOW_TASKS] ?: true,
             showInbox = prefs[Keys.HOME_SHOW_INBOX] ?: true,
+            showQuotes = prefs[Keys.HOME_SHOW_QUOTES] ?: true,
             showAppDrawer = prefs[Keys.HOME_SHOW_APP_DRAWER] ?: true,
             showShortcutDock = prefs[Keys.HOME_SHOW_SHORTCUT_DOCK] ?: true,
             sectionOrder = HomeSectionId.normalizeOrder(decodedOrder),
@@ -466,7 +473,11 @@ class SessionPreferences(private val context: Context) {
             backdropStyle = parseEnum(prefs[Keys.CALM_BACKDROP_STYLE], CalmBackdropStyle.SOFT_AURORA),
             starlightParticlesEnabled = prefs[Keys.CALM_STARLIGHT_PARTICLES_ENABLED] ?: true,
             touchRipplesEnabled = prefs[Keys.CALM_TOUCH_RIPPLES_ENABLED] ?: true,
-            touchSoundsEnabled = prefs[Keys.CALM_TOUCH_SOUNDS_ENABLED] ?: true
+            touchSoundsEnabled = prefs[Keys.CALM_TOUCH_SOUNDS_ENABLED] ?: true,
+            accentRed = (prefs[Keys.CALM_ACCENT_RED] ?: (143f / 255f)).coerceIn(0f, 1f),
+            accentGreen = (prefs[Keys.CALM_ACCENT_GREEN] ?: (168f / 255f)).coerceIn(0f, 1f),
+            accentBlue = (prefs[Keys.CALM_ACCENT_BLUE] ?: (184f / 255f)).coerceIn(0f, 1f),
+            customAccentEnabled = prefs[Keys.CALM_ACCENT_CUSTOMIZED] ?: false
         )
     }.distinctUntilChanged()
 
@@ -625,6 +636,7 @@ class SessionPreferences(private val context: Context) {
             prefs[Keys.HOME_SHOW_CALENDAR] = sections.showCalendar
             prefs[Keys.HOME_SHOW_TASKS] = sections.showTasks
             prefs[Keys.HOME_SHOW_INBOX] = sections.showInbox
+            prefs[Keys.HOME_SHOW_QUOTES] = sections.showQuotes
             prefs[Keys.HOME_SHOW_APP_DRAWER] = sections.showAppDrawer
             prefs[Keys.HOME_SHOW_SHORTCUT_DOCK] = sections.showShortcutDock
             prefs[Keys.HOME_SECTION_ORDER_JSON] = encodeStringList(normalized.map { it.name })
@@ -644,6 +656,10 @@ class SessionPreferences(private val context: Context) {
             prefs[Keys.CALM_STARLIGHT_PARTICLES_ENABLED] = calmPrefs.starlightParticlesEnabled
             prefs[Keys.CALM_TOUCH_RIPPLES_ENABLED] = calmPrefs.touchRipplesEnabled
             prefs[Keys.CALM_TOUCH_SOUNDS_ENABLED] = calmPrefs.touchSoundsEnabled
+            prefs[Keys.CALM_ACCENT_RED] = calmPrefs.accentRed.coerceIn(0f, 1f)
+            prefs[Keys.CALM_ACCENT_GREEN] = calmPrefs.accentGreen.coerceIn(0f, 1f)
+            prefs[Keys.CALM_ACCENT_BLUE] = calmPrefs.accentBlue.coerceIn(0f, 1f)
+            prefs[Keys.CALM_ACCENT_CUSTOMIZED] = calmPrefs.customAccentEnabled
         }
     }
 

@@ -99,7 +99,7 @@ fun NotificationMediaImage(
 }
 
 /**
- * Faint Nepho logo watermark drawn behind screen content (home and meditation screens).
+ * Faint Nepho logo watermark drawn behind the home screen content.
  * Decorative only: never intercepts touches and stays subtle so content remains readable.
  */
 @Composable

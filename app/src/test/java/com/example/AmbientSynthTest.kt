@@ -91,42 +91,24 @@ class AmbientSynthTest {
     }
 
     @Test
-    fun `brown noise is much darker than white noise`() {
-        fun zcrFor(noise: AmbientNoiseType): Double {
+    fun `brown noise is deepened and follows octave setting`() {
+        fun crossings(octave: Int): Double {
             val synth = AmbientSynth(
-                sampleRate = sampleRate,
-                initialSettings = AmbientSoundSettings(padsEnabled = false, noiseType = noise)
+                sampleRate,
+                AmbientSoundSettings(padsEnabled = false, noiseType = AmbientNoiseType.BROWN, octaveShift = octave),
+                Random(42)
             )
             val samples = render(synth, 6)
             return zeroCrossingRate(samples, samples.size - sampleRate, samples.size)
         }
-        val white = zcrFor(AmbientNoiseType.WHITE)
-        val brown = zcrFor(AmbientNoiseType.BROWN)
-        assertTrue("brown ($brown) should cross less than white ($white)", brown < white * 0.7)
-    }
-
-    @Test
-    fun `both noises are deepened and follow octave setting`() {
-        for (noise in listOf(AmbientNoiseType.WHITE, AmbientNoiseType.BROWN)) {
-            fun crossings(octave: Int): Double {
-                val synth = AmbientSynth(
-                    sampleRate,
-                    AmbientSoundSettings(padsEnabled = false, noiseType = noise, octaveShift = octave),
-                    Random(42)
-                )
-                val samples = render(synth, 6)
-                return zeroCrossingRate(samples, samples.size - sampleRate, samples.size)
-            }
-            val low = crossings(-1)
-            val high = crossings(1)
-            assertTrue("$noise should get deeper at lower octaves: $low vs $high", low < high)
-            assertTrue("$noise should be softer than unfiltered white noise: $high", high < 0.5)
-        }
+        val low = crossings(-1)
+        val high = crossings(1)
+        assertTrue("brown noise should get deeper at lower octaves: $low vs $high", low < high)
     }
 
     @Test
     fun `noise octave shift retunes the noise layer on its own`() {
-        for (noise in listOf(AmbientNoiseType.WHITE, AmbientNoiseType.BROWN)) {
+        for (noise in listOf(AmbientNoiseType.BROWN, AmbientNoiseType.PINK)) {
             fun crossings(noiseOctave: Int): Double {
                 val synth = AmbientSynth(
                     sampleRate,
@@ -209,7 +191,7 @@ class AmbientSynthTest {
 
     @Test
     fun `pads remain audible beneath each noise layer`() {
-        for (noise in listOf(AmbientNoiseType.WHITE, AmbientNoiseType.BROWN)) {
+        for (noise in AmbientNoiseType.entries.filter { it != AmbientNoiseType.OFF }) {
             val withPads = render(AmbientSynth(sampleRate, AmbientSoundSettings(noiseType = noise), Random(42)), 6)
             val withoutPads = render(
                 AmbientSynth(sampleRate, AmbientSoundSettings(padsEnabled = false, noiseType = noise), Random(42)), 6

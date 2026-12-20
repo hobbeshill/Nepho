@@ -9,6 +9,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import com.example.data.local.CalmVisualPrefs
 
 private val PulseDarkColorScheme = darkColorScheme(
@@ -150,8 +152,40 @@ fun NephoTheme(
     calmPrefs: CalmVisualPrefs = CalmVisualPrefs(),
     content: @Composable () -> Unit
 ) {
-    val palette = if (calmPrefs.calmPaletteEnabled) CalmNephoPalette else VividNephoPalette
-    val colorScheme = if (calmPrefs.calmPaletteEnabled) CalmDarkColorScheme else PulseDarkColorScheme
+    val basePalette = if (calmPrefs.calmPaletteEnabled) CalmNephoPalette else VividNephoPalette
+    val accent = if (calmPrefs.customAccentEnabled) {
+        Color(
+            red = calmPrefs.accentRed.coerceIn(0f, 1f),
+            green = calmPrefs.accentGreen.coerceIn(0f, 1f),
+            blue = calmPrefs.accentBlue.coerceIn(0f, 1f)
+        )
+    } else {
+        basePalette.accent
+    }
+    val baseColorScheme = if (calmPrefs.calmPaletteEnabled) CalmDarkColorScheme else PulseDarkColorScheme
+    val accentContainer = accent.copy(alpha = 0.18f).compositeOver(basePalette.surface)
+    val palette = if (calmPrefs.customAccentEnabled) {
+        basePalette.copy(
+            accent = accent,
+            accentContainer = accentContainer,
+            calmBlue = accent,
+            calmBlueBright = Color.White.copy(alpha = 0.3f).compositeOver(accent),
+            calmBlueDeep = Color.Black.copy(alpha = 0.62f).compositeOver(accent),
+            calmBlueSurface = accent.copy(alpha = 0.12f).compositeOver(basePalette.surface)
+        )
+    } else {
+        basePalette
+    }
+    val colorScheme = if (calmPrefs.customAccentEnabled) {
+        baseColorScheme.copy(
+            primary = accent,
+            onPrimary = if (accent.luminance() > 0.5f) ObsidianBackground else Color.White,
+            primaryContainer = accentContainer,
+            onPrimaryContainer = if (accentContainer.luminance() > 0.5f) ObsidianBackground else Color.White
+        )
+    } else {
+        baseColorScheme
+    }
 
     CompositionLocalProvider(
         LocalCalmVisualPrefs provides calmPrefs,

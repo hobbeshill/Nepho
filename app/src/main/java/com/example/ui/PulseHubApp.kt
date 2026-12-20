@@ -125,7 +125,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
 import com.example.R
-import com.example.audio.AmbientSoundService
 import com.example.audio.AmbientPlaybackController
 import com.example.data.PriorityShieldPolicy
 import com.example.data.local.HomeSectionId
@@ -224,10 +223,8 @@ fun NephoApp(
     var showMusicServiceDialog by rememberSaveable { mutableStateOf(false) }
     var showHomeSectionsDialog by rememberSaveable { mutableStateOf(false) }
     var showHomeSoundDialog by rememberSaveable { mutableStateOf(false) }
-    var showMeditationSoundDialog by rememberSaveable { mutableStateOf(false) }
     var showShortcutDrawer by rememberSaveable { mutableStateOf(false) }
     var showAlphabeticalAppDrawer by rememberSaveable { mutableStateOf(false) }
-    var showMeditationScreen by rememberSaveable { mutableStateOf(false) }
     var isAppSearchFocused by remember { mutableStateOf(false) }
     var isStarredSearchFocused by remember { mutableStateOf(false) }
     var isTasksInputFocused by remember { mutableStateOf(false) }
@@ -253,12 +250,12 @@ fun NephoApp(
     }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(context, lifecycle, calmSoundPrefs, showMeditationScreen) {
+    DisposableEffect(context, lifecycle, calmSoundPrefs.home) {
         val controller = AmbientPlaybackController(
             context = context,
             lifecycle = lifecycle,
-            settings = if (showMeditationScreen) calmSoundPrefs.meditation else calmSoundPrefs.home,
-            allowBackgroundPlayback = showMeditationScreen,
+            settings = calmSoundPrefs.home,
+            allowBackgroundPlayback = false,
             silenceTouchSounds = soundEngine::silence
         )
         controller.start()
@@ -268,8 +265,7 @@ fun NephoApp(
         soundEngine.homeFrequencyMultiplier = calmSoundPrefs.home.touchFrequencyMultiplier
         soundEngine.homeGainMultiplier = calmSoundPrefs.home.touchGain
     }
-    val modeMuted = if (showMeditationScreen) calmSoundPrefs.meditation.muted else calmSoundPrefs.home.muted
-    LaunchedEffect(showMeditationScreen, modeMuted) {
+    LaunchedEffect(calmSoundPrefs.home.muted) {
         soundEngine.silence()
     }
 
@@ -327,7 +323,6 @@ fun NephoApp(
             menuExpanded = false
             reminderTargetItem = null
             threadTargetId = null
-            showMeditationScreen = false
             // Home press collapses every open app-group drawer across the inbox tabs
             allNotifications.forEach { item ->
                 collapsedGroups[item.packageName] = true
@@ -403,19 +398,9 @@ fun NephoApp(
 
     if (showHomeSoundDialog) {
         CalmSoundDialog(
-            mode = CalmSoundMode.HOME,
             settings = calmSoundPrefs.home,
             onSetSettings = { viewModel.setCalmSoundPrefs(calmSoundPrefs.copy(home = it)) },
             onDismiss = { showHomeSoundDialog = false }
-        )
-    }
-
-    if (showMeditationSoundDialog) {
-        CalmSoundDialog(
-            mode = CalmSoundMode.MEDITATION,
-            settings = calmSoundPrefs.meditation,
-            onSetSettings = { viewModel.setCalmSoundPrefs(calmSoundPrefs.copy(meditation = it)) },
-            onDismiss = { showMeditationSoundDialog = false }
         )
     }
 
@@ -918,7 +903,7 @@ fun NephoApp(
                                     isPullingMessages = false,
                                     onPullMessages = {},
                                     onOpenPriorityDialog = { showPriorityShieldDialog = true },
-                                    onStartMeditation = { showMeditationScreen = true }
+                                    showSoothingQuotesWhenEmpty = homeSections.showQuotes
                                 )
                             }
                             PulseTab.QUIET -> {
@@ -977,7 +962,6 @@ fun NephoApp(
                         }
                     }
                 }
-
                 HomeSectionId.APPS -> {
                     if (isMinimized) {
                         item(key = "home_apps_minimized") {
@@ -1350,7 +1334,7 @@ fun NephoApp(
                     )
                     .calmTouchSounds(
                         engine = soundEngine,
-                        enabled = calmVisualPrefs.touchSoundsEnabled && !showMeditationScreen && !calmSoundPrefs.home.muted
+                        enabled = calmVisualPrefs.touchSoundsEnabled && !calmSoundPrefs.home.muted
                     )
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
@@ -1374,7 +1358,7 @@ fun NephoApp(
                     !unreadOnly &&
                     !hasLinksOnly &&
                     isNotificationAccessGranted
-                val showHomeCanvasQuote = !inboxShowingEmptyQuote
+                val showHomeCanvasQuote = homeSections.showQuotes && !inboxShowingEmptyQuote
                 val enablePullToCheck = !priorityShieldPrefs.enabled || selectedTab == PulseTab.QUIET
 
                 if (isLandscapeSplit) {
@@ -1404,8 +1388,7 @@ fun NephoApp(
                                 if (showHomeCanvasQuote && !homeSections.showInbox) {
                                     item(key = "home_soothing_quote_left") {
                                         SoothingQuotesCard(
-                                            modifier = Modifier.animateItem(),
-                                            onStartMeditation = { showMeditationScreen = true }
+                                            modifier = Modifier.animateItem()
                                         )
                                     }
                                 }
@@ -1436,8 +1419,7 @@ fun NephoApp(
                                     if (showHomeCanvasQuote) {
                                         item(key = "home_soothing_quote_right") {
                                             SoothingQuotesCard(
-                                                modifier = Modifier.animateItem(),
-                                                onStartMeditation = { showMeditationScreen = true }
+                                                modifier = Modifier.animateItem()
                                             )
                                         }
                                     }
@@ -1484,8 +1466,7 @@ fun NephoApp(
                             if (showHomeCanvasQuote) {
                                 item(key = "home_soothing_quote_portrait") {
                                     SoothingQuotesCard(
-                                        modifier = Modifier.animateItem(),
-                                        onStartMeditation = { showMeditationScreen = true }
+                                        modifier = Modifier.animateItem()
                                     )
                                 }
                             }
@@ -1520,16 +1501,6 @@ fun NephoApp(
             }
         }
 
-        if (showMeditationScreen) {
-            MeditationScreen(
-                soundSettings = calmSoundPrefs.meditation,
-                onOpenSoundMenu = { showMeditationSoundDialog = true },
-                onClose = { showMeditationScreen = false },
-                onPadTouch = { x, y, intensity ->
-                    AmbientSoundService.playMeditationPad(context, calmSoundPrefs.meditation, x, y, intensity)
-                }
-            )
-        }
         }
     }
 }

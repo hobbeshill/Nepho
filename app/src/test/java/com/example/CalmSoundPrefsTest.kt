@@ -11,6 +11,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AmbientNoiseType
 import com.example.data.local.AmbientSoundSettings
 import com.example.data.local.CalmSoundPrefs
+import com.example.data.local.CalmVisualPrefs
+import com.example.data.local.HomeSectionPrefs
 import com.example.data.local.SessionPreferences
 import com.example.audio.AmbientSoundService
 import com.example.audio.AmbientPlaybackController
@@ -167,7 +169,7 @@ class CalmSoundPrefsTest {
         val custom = CalmSoundPrefs(
             home = AmbientSoundSettings(
                 padsEnabled = false,
-                noiseType = AmbientNoiseType.WHITE,
+                noiseType = AmbientNoiseType.PINK,
                 octaveShift = -2,
                 noiseOctaveShift = 2,
                 noiseVolume = 0.25f,
@@ -190,7 +192,30 @@ class CalmSoundPrefsTest {
         prefs.setCalmSoundPrefs(custom.copy(home = custom.home.copy(muted = false)))
         val unmuted = prefs.calmSoundPrefsFlow.first()
         assertTrue(unmuted.home.isAudible)
-        assertEquals(AmbientNoiseType.WHITE, unmuted.home.noiseType)
+        assertEquals(AmbientNoiseType.PINK, unmuted.home.noiseType)
         assertEquals(custom.meditation, unmuted.meditation)
+    }
+
+    @Test
+    fun `quote visibility and custom accent color preferences round trip`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = SessionPreferences(context)
+        val sections = HomeSectionPrefs(showQuotes = false)
+        val visuals = CalmVisualPrefs(
+            accentRed = 0.1f,
+            accentGreen = 0.4f,
+            accentBlue = 0.9f,
+            customAccentEnabled = true
+        )
+
+        prefs.setHomeSections(sections)
+        prefs.setCalmVisualPrefs(visuals)
+
+        assertEquals(false, prefs.homeSectionsFlow.first().showQuotes)
+        val restored = prefs.calmVisualPrefsFlow.first()
+        assertEquals(0.1f, restored.accentRed, 0.001f)
+        assertEquals(0.4f, restored.accentGreen, 0.001f)
+        assertEquals(0.9f, restored.accentBlue, 0.001f)
+        assertTrue(restored.customAccentEnabled)
     }
 }

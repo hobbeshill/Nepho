@@ -160,8 +160,7 @@ class AmbientSynth(
                 noiseState += (white - noiseState) * whiteCoeff
                 brownState += (white - brownState) * brownCoeff
                 dcState += (brownState - dcState) * dcCoeff
-                sample += noiseState * WHITE_MAKEUP * noiseGains[AmbientNoiseType.WHITE.ordinal] +
-                    (brownState - dcState) * BROWN_MAKEUP * noiseGains[AmbientNoiseType.BROWN.ordinal]
+                sample += (brownState - dcState) * BROWN_MAKEUP * noiseGains[AmbientNoiseType.BROWN.ordinal]
 
                 val pinkGain = noiseGains[AmbientNoiseType.PINK.ordinal]
                 if (pinkGain > SILENCE_FLOOR) {
@@ -401,7 +400,6 @@ class AmbientSynth(
         private const val PAD_GAIN = 0.30
         private const val NOISE_GAIN = 0.036
         // Per-texture makeup gains equalise perceived loudness across noise types
-        private const val WHITE_MAKEUP = 2.0
         private const val BROWN_MAKEUP = 4.5
         private const val PINK_MAKEUP = 1.9
         private const val RAIN_MAKEUP = 1.2

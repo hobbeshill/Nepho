@@ -866,6 +866,13 @@ fun HomeSectionsDialog(
                 }
 
                 HomeSectionToggleRow(
+                    label = stringResource(R.string.home_section_quotes),
+                    checked = sections.showQuotes,
+                    testTag = "home_section_toggle_quotes",
+                    onCheckedChange = { onSetSections(sections.copy(showQuotes = it)) }
+                )
+
+                HomeSectionToggleRow(
                     label = stringResource(R.string.home_section_dock),
                     checked = sections.showShortcutDock,
                     testTag = "home_section_toggle_dock",

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -31,8 +32,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -42,6 +44,7 @@ import com.example.data.local.CalmGlowIntensity
 import com.example.data.local.CalmLightingStyle
 import com.example.data.local.CalmVisualPrefs
 import com.example.ui.theme.LocalNephoPalette
+import kotlin.math.roundToInt
 
 /**
  * Interactive Calm Lighting & Motion Studio embedded inside the Home Layout & Calm Appearance
@@ -167,6 +170,33 @@ fun CalmAtmosphereSettingsSection(
             }
         }
 
+        CalmSelectorGroup(title = stringResource(R.string.calm_color_title)) {
+            CalmColorSlider(
+                labelRes = R.string.calm_color_red,
+                value = calmPrefs.accentRed,
+                testTag = "calm_color_red_slider",
+                onValueChange = {
+                    onSetCalmPrefs(calmPrefs.copy(accentRed = it, customAccentEnabled = true))
+                }
+            )
+            CalmColorSlider(
+                labelRes = R.string.calm_color_green,
+                value = calmPrefs.accentGreen,
+                testTag = "calm_color_green_slider",
+                onValueChange = {
+                    onSetCalmPrefs(calmPrefs.copy(accentGreen = it, customAccentEnabled = true))
+                }
+            )
+            CalmColorSlider(
+                labelRes = R.string.calm_color_blue,
+                value = calmPrefs.accentBlue,
+                testTag = "calm_color_blue_slider",
+                onValueChange = {
+                    onSetCalmPrefs(calmPrefs.copy(accentBlue = it, customAccentEnabled = true))
+                }
+            )
+        }
+
         // 1. Border Lighting Style
         CalmSelectorGroup(
             title = stringResource(R.string.calm_lighting_style_label)
@@ -275,6 +305,28 @@ fun CalmAtmosphereSettingsSection(
             onCheckedChange = { enabled ->
                 onSetCalmPrefs(calmPrefs.copy(touchSoundsEnabled = enabled))
             }
+        )
+    }
+}
+
+@Composable
+private fun CalmColorSlider(
+    labelRes: Int,
+    value: Float,
+    testTag: String,
+    onValueChange: (Float) -> Unit
+) {
+    val label = stringResource(labelRes, (value.coerceIn(0f, 1f) * 255).roundToInt())
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(text = label, style = MaterialTheme.typography.labelMedium)
+        Slider(
+            value = value.coerceIn(0f, 1f),
+            onValueChange = onValueChange,
+            valueRange = 0f..1f,
+            steps = 254,
+            modifier = Modifier
+                .semantics { contentDescription = label }
+                .testTag(testTag)
         )
     }
 }

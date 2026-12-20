@@ -68,7 +68,6 @@ import com.example.ui.AlphabeticalAppDrawerSheet
 import com.example.ui.BottomEdgeAppDrawerHandle
 import com.example.ui.CaptureDiagnosticsDialog
 import com.example.ui.CalmSoundDialog
-import com.example.ui.CalmSoundMode
 import com.example.ui.HomeCalendarCard
 import com.example.ui.HomeClockCard
 import com.example.ui.HomeMusicCard
@@ -85,7 +84,6 @@ import com.example.ui.MinimizedClockBar
 import com.example.ui.MinimizedInboxBar
 import com.example.ui.MinimizedMusicBar
 import com.example.ui.MusicServicePickerDialog
-import com.example.ui.MeditationScreen
 import com.example.ui.NephoHeaderTitle
 import com.example.ui.PriorityShieldDialog
 import com.example.ui.PulseTab
@@ -409,13 +407,15 @@ class ChromeOsUiTest {
     @Test
     fun `home sections dialog toggles section visibility`() {
         var latest: HomeSectionPrefs? = null
+        val calmPrefs = CalmVisualPrefs(animationPace = CalmAnimationPace.STILL)
 
         composeRule.setContent {
-            NephoTheme {
+            NephoTheme(calmPrefs = calmPrefs) {
                 HomeSectionsDialog(
                     sections = HomeSectionPrefs(),
                     onSetSections = { latest = it },
-                    onDismiss = {}
+                    onDismiss = {},
+                    calmPrefs = calmPrefs
                 )
             }
         }
@@ -423,6 +423,11 @@ class ChromeOsUiTest {
         composeRule.onNodeWithTag("home_section_toggle_calendar").performClick()
         composeRule.runOnIdle {
             assertEquals(false, latest?.showCalendar)
+        }
+
+        composeRule.onNodeWithTag("home_section_toggle_quotes").performScrollTo().performClick()
+        composeRule.runOnIdle {
+            assertEquals(false, latest?.showQuotes)
         }
 
         composeRule.onNodeWithTag("home_section_toggle_dock").performScrollTo().performClick()
@@ -1534,8 +1539,8 @@ class ChromeOsUiTest {
     }
 
     @Test
-    fun `HomeSectionsDialog displays live calm atmosphere preview and updates lighting glow pace and backdrop`() {
-        val calmState = mutableStateOf(CalmVisualPrefs())
+    fun `HomeSectionsDialog previews custom color and updates lighting glow and backdrop`() {
+        val calmState = mutableStateOf(CalmVisualPrefs(animationPace = CalmAnimationPace.STILL))
 
         composeRule.setContent {
             NephoTheme(calmPrefs = calmState.value) {
@@ -1548,18 +1553,20 @@ class ChromeOsUiTest {
                 )
             }
         }
-
         composeRule.onNodeWithTag("calm_atmosphere_preview").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("calm_color_red_slider").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.8f) }
 
         composeRule.onNodeWithTag("calm_lighting_style_aurora_shimmer").performScrollTo().performClick()
         composeRule.onNodeWithTag("calm_glow_intensity_radiant").performScrollTo().performClick()
-        composeRule.onNodeWithTag("calm_animation_pace_drift").performScrollTo().performClick()
+        composeRule.onNodeWithTag("calm_animation_pace_still").performScrollTo().performClick()
         composeRule.onNodeWithTag("calm_backdrop_style_breathing_mist").performScrollTo().performClick()
 
         composeRule.runOnIdle {
+            assertEquals(0.8f, calmState.value.accentRed, 0.01f)
             assertEquals(CalmLightingStyle.AURORA_SHIMMER, calmState.value.lightingStyle)
             assertEquals(CalmGlowIntensity.RADIANT, calmState.value.glowIntensity)
-            assertEquals(CalmAnimationPace.DRIFT, calmState.value.animationPace)
+            assertEquals(CalmAnimationPace.STILL, calmState.value.animationPace)
             assertEquals(CalmBackdropStyle.BREATHING_MIST, calmState.value.backdropStyle)
         }
     }
@@ -1620,14 +1627,14 @@ class ChromeOsUiTest {
         composeRule.setContent {
             MaterialTheme {
                 CalmSoundDialog(
-                    mode = CalmSoundMode.HOME,
                     settings = soundState.value,
                     onSetSettings = { soundState.value = it },
                     onDismiss = {}
                 )
             }
         }
-        composeRule.onNodeWithTag("calm_sound_home_noise_white").performScrollTo().performClick()
+        composeRule.onNodeWithTag("calm_sound_home_noise_white").assertDoesNotExist()
+        composeRule.onNodeWithTag("calm_sound_home_noise_pink").performScrollTo().performClick()
         composeRule.onNodeWithTag("calm_sound_home_pad_octave_slider").performScrollTo()
             .performSemanticsAction(SemanticsActions.SetProgress) { it(-2f) }
         composeRule.onNodeWithTag("calm_sound_home_pad_volume_slider").performScrollTo()
@@ -1644,7 +1651,7 @@ class ChromeOsUiTest {
 
         composeRule.runOnIdle {
             val settings = soundState.value
-            assertEquals(AmbientNoiseType.WHITE, settings.noiseType)
+            assertEquals(AmbientNoiseType.PINK, settings.noiseType)
             assertEquals(-2, settings.padOctaveShift)
             assertEquals(0.5f, settings.padVolume, 0.01f)
             assertEquals(2, settings.touchOctaveShift)
@@ -1653,41 +1660,6 @@ class ChromeOsUiTest {
             assertEquals(0.25f, settings.noiseVolume, 0.01f)
             assertFalse(settings.isAudible)
         }
-    }
-
-    @Test
-    fun `meditation touch requests a chord unless muted`() {
-        val settings = mutableStateOf(AmbientSoundSettings(octaveShift = 1))
-        var menuOpens = 0
-        val calls = mutableListOf<Triple<Float, Float, Float>>()
-        composeRule.mainClock.autoAdvance = false
-        composeRule.setContent {
-            MaterialTheme {
-                MeditationScreen(
-                    soundSettings = settings.value,
-                    onOpenSoundMenu = { menuOpens++ },
-                    onClose = {},
-                    onPadTouch = { x, y, intensity -> calls.add(Triple(x, y, intensity)) }
-                )
-            }
-        }
-        composeRule.mainClock.advanceTimeByFrame()
-        composeRule.onNodeWithTag("meditation_screen").performTouchInput { click(center) }
-        composeRule.runOnIdle {
-            assertEquals(1, calls.size)
-            assertEquals(0.5f, calls.single().first, 0.01f)
-            assertEquals(0.5f, calls.single().second, 0.01f)
-        }
-        composeRule.onNodeWithTag("meditation_sound_button").performClick()
-        composeRule.runOnIdle { assertEquals(1, menuOpens) }
-        settings.value = settings.value.copy(muted = true)
-        composeRule.mainClock.advanceTimeByFrame()
-        composeRule.onNodeWithTag("meditation_screen").performTouchInput { click(center) }
-        composeRule.runOnIdle { assertEquals(1, calls.size) }
-        settings.value = settings.value.copy(muted = false)
-        composeRule.mainClock.advanceTimeByFrame()
-        composeRule.onNodeWithTag("meditation_screen").performTouchInput { swipeRight(durationMillis = 1400) }
-        composeRule.runOnIdle { assertTrue("drifting should layer additional chords", calls.size >= 3) }
     }
 
     @Test

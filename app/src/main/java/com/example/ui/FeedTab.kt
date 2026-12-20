@@ -263,8 +263,7 @@ fun LazyListScope.feedSectionItems(
     heldWaitingCount: Int = 0,
     isPullingMessages: Boolean = false,
     onPullMessages: () -> Unit = {},
-    onOpenPriorityDialog: () -> Unit = {},
-    onStartMeditation: (() -> Unit)? = null
+    onOpenPriorityDialog: () -> Unit = {}
 ) {
         if (!isNotificationAccessGranted || !bannerDismissed) {
             item(key = "onboarding_banner") {
@@ -355,8 +354,7 @@ fun LazyListScope.feedSectionItems(
         } else if (selectedAppFilter == null && !unreadOnly && !hasLinksOnly && isNotificationAccessGranted && showSoothingQuotesWhenEmpty) {
             item(key = "empty_inbox_soothing_quote") {
                 SoothingQuotesCard(
-                    modifier = Modifier.animateItem(),
-                    onStartMeditation = onStartMeditation
+                    modifier = Modifier.animateItem()
                 )
             }
         }

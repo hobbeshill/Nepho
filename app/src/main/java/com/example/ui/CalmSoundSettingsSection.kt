@@ -32,24 +32,16 @@ import com.example.data.local.AmbientSoundSettings
 import com.example.ui.theme.LocalNephoPalette
 import kotlin.math.roundToInt
 
-/** Which page's sound menu is being shown. */
-enum class CalmSoundMode { HOME, MEDITATION }
-
 /**
- * Sound menu for a single page (home screen or meditation): mute, plus an individual
- * octave and volume for every sound on that page — pads, noise layer, and touch sounds.
- * The meditation soundscape keeps playing with the screen off, so Nepho doubles as a
- * sleep sound machine.
+ * Home screen sound menu: mute, ambient pads, and touch sounds, with optional nature ambience.
  */
 @Composable
 fun CalmSoundDialog(
-    mode: CalmSoundMode,
     settings: AmbientSoundSettings,
     onSetSettings: (AmbientSoundSettings) -> Unit,
     onDismiss: () -> Unit
 ) {
     val palette = LocalNephoPalette.current
-    val home = mode == CalmSoundMode.HOME
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -64,9 +56,7 @@ fun CalmSoundDialog(
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = stringResource(
-                        if (home) R.string.calm_sound_home_header else R.string.calm_sound_meditation_header
-                    ),
+                    text = stringResource(R.string.calm_sound_home_header),
                     style = MaterialTheme.typography.titleLarge
                 )
             }
@@ -76,15 +66,12 @@ fun CalmSoundDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .testTag(if (home) "calm_sound_home_menu" else "calm_sound_meditation_menu")
+                    .testTag("calm_sound_home_menu")
             ) {
                 AmbientModeSoundControls(
-                    sleepMode = home,
-                    padsDescription = stringResource(
-                        if (home) R.string.calm_sound_home_pads_desc else R.string.calm_sound_meditation_pads_desc
-                    ),
+                    padsDescription = stringResource(R.string.calm_sound_home_pads_desc),
                     settings = settings,
-                    testTagPrefix = if (home) "calm_sound_home" else "calm_sound_meditation",
+                    testTagPrefix = "calm_sound_home",
                     onSetSettings = onSetSettings
                 )
             }
@@ -102,7 +89,6 @@ fun CalmSoundDialog(
 
 @Composable
 private fun AmbientModeSoundControls(
-    sleepMode: Boolean,
     padsDescription: String,
     settings: AmbientSoundSettings,
     testTagPrefix: String,
@@ -114,11 +100,9 @@ private fun AmbientModeSoundControls(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         CalmSelectorGroup(
-            title = stringResource(
-                if (sleepMode) R.string.calm_sound_presets_sleep else R.string.calm_sound_presets_meditation
-            )
+            title = stringResource(R.string.calm_sound_presets_sleep)
         ) {
-            AmbientPreset.forMode(sleepMode).forEach { preset ->
+            AmbientPreset.forMode(sleep = true).forEach { preset ->
                 CalmOptionPill(
                     label = stringResource(presetLabel(preset)),
                     selected = preset.matches(settings),
@@ -245,7 +229,6 @@ private fun AmbientModeSoundControls(
             AmbientNoiseType.entries.forEach { noise ->
                 val labelRes = when (noise) {
                     AmbientNoiseType.OFF -> R.string.calm_sound_noise_off
-                    AmbientNoiseType.WHITE -> R.string.calm_sound_noise_white
                     AmbientNoiseType.BROWN -> R.string.calm_sound_noise_brown
                     AmbientNoiseType.PINK -> R.string.calm_sound_noise_pink
                     AmbientNoiseType.RAIN -> R.string.calm_sound_noise_rain

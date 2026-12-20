@@ -144,7 +144,7 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
                 viewModelScope,
                 SharingStarted.WhileSubscribed(5_000),
                 CalmSoundPrefs().let {
-                    it.copy(home = it.home.copy(muted = true), meditation = it.meditation.copy(muted = true))
+                    it.copy(home = it.home.copy(muted = true))
                 }
             )
 
