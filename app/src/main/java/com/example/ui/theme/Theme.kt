@@ -150,10 +150,13 @@ val MonochromeIconColorFilter: ColorFilter = ColorFilter.colorMatrix(
 @Composable
 fun NephoTheme(
     calmPrefs: CalmVisualPrefs = CalmVisualPrefs(),
+    artworkColors: ArtworkColors? = null,
     content: @Composable () -> Unit
 ) {
     val basePalette = if (calmPrefs.calmPaletteEnabled) CalmNephoPalette else VividNephoPalette
-    val accent = if (calmPrefs.customAccentEnabled) {
+    val accent = if (artworkColors != null) {
+        artworkColors.accent
+    } else if (calmPrefs.customAccentEnabled) {
         Color(
             red = calmPrefs.accentRed.coerceIn(0f, 1f),
             green = calmPrefs.accentGreen.coerceIn(0f, 1f),
@@ -164,9 +167,12 @@ fun NephoTheme(
     }
     val baseColorScheme = if (calmPrefs.calmPaletteEnabled) CalmDarkColorScheme else PulseDarkColorScheme
     val accentContainer = accent.copy(alpha = 0.18f).compositeOver(basePalette.surface)
-    val palette = if (calmPrefs.customAccentEnabled) {
+    val palette = if (calmPrefs.customAccentEnabled || artworkColors != null) {
         basePalette.copy(
             accent = accent,
+            secondaryAccent = artworkColors?.secondary ?: basePalette.secondaryAccent,
+            secondaryContainer = artworkColors?.secondary?.copy(alpha = 0.18f)?.compositeOver(basePalette.surface)
+                ?: basePalette.secondaryContainer,
             accentContainer = accentContainer,
             calmBlue = accent,
             calmBlueBright = Color.White.copy(alpha = 0.3f).compositeOver(accent),
@@ -176,8 +182,10 @@ fun NephoTheme(
     } else {
         basePalette
     }
-    val colorScheme = if (calmPrefs.customAccentEnabled) {
+    val colorScheme = if (calmPrefs.customAccentEnabled || artworkColors != null) {
         baseColorScheme.copy(
+            secondary = palette.secondaryAccent,
+            secondaryContainer = palette.secondaryContainer,
             primary = accent,
             onPrimary = if (accent.luminance() > 0.5f) ObsidianBackground else Color.White,
             primaryContainer = accentContainer,

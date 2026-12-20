@@ -28,7 +28,12 @@ import com.example.data.SupportedApp
 import com.example.notifications.ListenerRecoveryCoordinator
 import com.example.ui.NephoApp
 import com.example.ui.PulseViewModel
+import androidx.compose.runtime.produceState
+import com.example.ui.theme.ArtworkColorExtractor
+import com.example.ui.theme.ArtworkColors
 import com.example.ui.theme.NephoTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.widget.NephoUnreadWidgetProvider
 import kotlinx.coroutines.launch
 
@@ -57,7 +62,14 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val calmVisualPrefs by viewModel.calmVisualPrefs.collectAsStateWithLifecycle()
-            NephoTheme(calmPrefs = calmVisualPrefs) {
+            val mediaState by viewModel.mediaPlaybackState.collectAsStateWithLifecycle()
+            val artworkBitmap = mediaState.artworkBitmap.takeIf { mediaState.isActive }
+            val artworkColors by produceState<ArtworkColors?>(null, artworkBitmap) {
+                value = artworkBitmap?.let {
+                    withContext(Dispatchers.Default) { ArtworkColorExtractor.extract(it) }
+                }
+            }
+            NephoTheme(calmPrefs = calmVisualPrefs, artworkColors = artworkColors) {
                 val notificationPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
                 ) {
