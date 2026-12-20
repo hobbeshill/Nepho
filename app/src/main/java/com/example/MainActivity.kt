@@ -28,7 +28,12 @@ import com.example.data.SupportedApp
 import com.example.notifications.ListenerRecoveryCoordinator
 import com.example.ui.NephoApp
 import com.example.ui.PulseViewModel
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import com.example.ui.theme.ArtworkColorExtractor
 import com.example.ui.theme.ArtworkColors
 import com.example.ui.theme.NephoTheme
@@ -63,7 +68,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val calmVisualPrefs by viewModel.calmVisualPrefs.collectAsStateWithLifecycle()
             val mediaState by viewModel.mediaPlaybackState.collectAsStateWithLifecycle()
-            val artworkBitmap = mediaState.artworkBitmap.takeIf { mediaState.isActive }
+            val artworkBitmap = mediaState.artworkBitmap.takeIf {
+                mediaState.isActive && calmVisualPrefs.artworkColorsEnabled
+            }
             val artworkColors by produceState<ArtworkColors?>(null, artworkBitmap) {
                 value = artworkBitmap?.let {
                     withContext(Dispatchers.Default) { ArtworkColorExtractor.extract(it) }
@@ -110,6 +117,27 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val visualsActive = calmVisualPrefs.musicVisualsEnabled &&
+                    mediaState.isActive && mediaState.isPlaying &&
+                    calmVisualPrefs.animationPace != com.example.data.local.CalmAnimationPace.STILL
+                var audioGranted by remember {
+                    mutableStateOf(
+                        checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED
+                    )
+                }
+                var askedForAudio by rememberSaveable { mutableStateOf(false) }
+                val audioPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { granted -> audioGranted = granted }
+                LaunchedEffect(visualsActive) {
+                    if (visualsActive && !audioGranted && !askedForAudio) {
+                        askedForAudio = true
+                        audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                }
+
+                androidx.compose.foundation.layout.Box {
                 NephoApp(
                     viewModel = viewModel,
                     onRequestNotificationPermission = {
@@ -125,35 +153,35 @@ class MainActivity : ComponentActivity() {
                         } catch (e: ActivityNotFoundException) {
                             Log.w("MainActivity", "Notification access settings unavailable", e)
                             Toast.makeText(
-                                this,
+                                this@MainActivity,
                                 R.string.notification_access_settings_unavailable,
                                 Toast.LENGTH_LONG
                             ).show()
                         } catch (e: SecurityException) {
                             Log.w("MainActivity", "Notification access settings restricted", e)
                             Toast.makeText(
-                                this,
+                                this@MainActivity,
                                 R.string.notification_access_settings_unavailable,
                                 Toast.LENGTH_LONG
                             ).show()
                         }
                     },
                     onRequestWeatherLocation = {
-                        if (com.example.launcher.WeatherService.hasCoarseLocationPermission(this)) {
+                        if (com.example.launcher.WeatherService.hasCoarseLocationPermission(this@MainActivity)) {
                             viewModel.useCurrentLocationForWeather()
                         } else {
                             coarseLocationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                         }
                     },
                     onRequestCalendarPermission = {
-                        if (com.example.launcher.CalendarScheduleProvider.hasCalendarPermission(this)) {
+                        if (com.example.launcher.CalendarScheduleProvider.hasCalendarPermission(this@MainActivity)) {
                             viewModel.refreshCalendarSchedule()
                         } else {
                             calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
                         }
                     },
                     onDoubleTapScreenOff = {
-                        when (com.example.launcher.HomeGestureActions.turnScreenOff(this)) {
+                        when (com.example.launcher.HomeGestureActions.turnScreenOff(this@MainActivity)) {
                             com.example.launcher.ScreenLockResult.LOCKED -> Unit
                             com.example.launcher.ScreenLockResult.NEEDS_ADMIN_ACTIVATION -> launchScreenLockAdminPrompt()
                             com.example.launcher.ScreenLockResult.UNAVAILABLE -> viewModel.notifyScreenLockUnavailable()
@@ -163,6 +191,14 @@ class MainActivity : ComponentActivity() {
                     onHideKeyboard = ::hideSoftKeyboard,
                     onRestartNepho = { restartNephoCleanly(showToast = true) }
                 )
+                if (visualsActive) {
+                    com.example.ui.MusicVisualOverlay(
+                        mediaState = mediaState,
+                        accent = com.example.ui.theme.LocalNephoPalette.current.accent,
+                        audioPermissionGranted = audioGranted
+                    )
+                }
+                }
             }
         }
     }

@@ -26,6 +26,7 @@ data class MediaPlaybackState(
     val title: String = "",
     val artist: String = "",
     val album: String = "",
+    val genre: String = "",
     val packageName: String? = null,
     val appLabel: String = "",
     val artworkBitmap: ImageBitmap? = null,
@@ -263,6 +264,7 @@ class MediaPlaybackController(private val appContext: Context) {
             ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
             ?: ""
         val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
+        val genre = metadata?.getString(MediaMetadata.METADATA_KEY_GENRE) ?: ""
 
         val rawBitmap = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
@@ -281,6 +283,7 @@ class MediaPlaybackController(private val appContext: Context) {
             title = title,
             artist = artist,
             album = album,
+            genre = genre,
             packageName = pkg,
             appLabel = appLabel,
             artworkBitmap = artwork,

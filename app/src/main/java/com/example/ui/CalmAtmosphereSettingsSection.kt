@@ -278,6 +278,25 @@ fun CalmAtmosphereSettingsSection(
             }
         }
 
+        CalmEffectToggleRow(
+            title = stringResource(R.string.calm_artwork_colors_label),
+            subtitle = stringResource(R.string.calm_artwork_colors_desc),
+            checked = calmPrefs.artworkColorsEnabled,
+            testTag = "calm_artwork_colors_switch",
+            onCheckedChange = { enabled ->
+                onSetCalmPrefs(calmPrefs.copy(artworkColorsEnabled = enabled))
+            }
+        )
+        CalmEffectToggleRow(
+            title = stringResource(R.string.calm_music_visuals_label),
+            subtitle = stringResource(R.string.calm_music_visuals_desc),
+            checked = calmPrefs.musicVisualsEnabled,
+            testTag = "calm_music_visuals_switch",
+            onCheckedChange = { enabled ->
+                onSetCalmPrefs(calmPrefs.copy(musicVisualsEnabled = enabled))
+            }
+        )
+
         // 5. Starlight Bokeh & Gentle Touch Ripples toggles
         CalmEffectToggleRow(
             title = stringResource(R.string.calm_starlight_label),

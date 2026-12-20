@@ -236,7 +236,9 @@ data class CalmVisualPrefs(
     val accentRed: Float = 143f / 255f,
     val accentGreen: Float = 168f / 255f,
     val accentBlue: Float = 184f / 255f,
-    val customAccentEnabled: Boolean = false
+    val customAccentEnabled: Boolean = false,
+    val artworkColorsEnabled: Boolean = true,
+    val musicVisualsEnabled: Boolean = true
 )
 
 /** Which optional home screen sections the user wants rendered, their order, and minimized states. */
@@ -336,6 +338,8 @@ class SessionPreferences(private val context: Context) {
         val CALM_ANIMATION_PACE = stringPreferencesKey("calm_animation_pace")
         val CALM_BACKDROP_STYLE = stringPreferencesKey("calm_backdrop_style")
         val CALM_STARLIGHT_PARTICLES_ENABLED = booleanPreferencesKey("calm_starlight_particles_enabled")
+        val CALM_ARTWORK_COLORS_ENABLED = booleanPreferencesKey("calm_artwork_colors_enabled")
+        val CALM_MUSIC_VISUALS_ENABLED = booleanPreferencesKey("calm_music_visuals_enabled")
         val CALM_TOUCH_RIPPLES_ENABLED = booleanPreferencesKey("calm_touch_ripples_enabled")
         val CALM_TOUCH_SOUNDS_ENABLED = booleanPreferencesKey("calm_touch_sounds_enabled")
         val CALM_ACCENT_RED = floatPreferencesKey("calm_accent_red")
@@ -477,7 +481,9 @@ class SessionPreferences(private val context: Context) {
             accentRed = (prefs[Keys.CALM_ACCENT_RED] ?: (143f / 255f)).coerceIn(0f, 1f),
             accentGreen = (prefs[Keys.CALM_ACCENT_GREEN] ?: (168f / 255f)).coerceIn(0f, 1f),
             accentBlue = (prefs[Keys.CALM_ACCENT_BLUE] ?: (184f / 255f)).coerceIn(0f, 1f),
-            customAccentEnabled = prefs[Keys.CALM_ACCENT_CUSTOMIZED] ?: false
+            customAccentEnabled = prefs[Keys.CALM_ACCENT_CUSTOMIZED] ?: false,
+            artworkColorsEnabled = prefs[Keys.CALM_ARTWORK_COLORS_ENABLED] ?: true,
+            musicVisualsEnabled = prefs[Keys.CALM_MUSIC_VISUALS_ENABLED] ?: true
         )
     }.distinctUntilChanged()
 
@@ -660,6 +666,8 @@ class SessionPreferences(private val context: Context) {
             prefs[Keys.CALM_ACCENT_GREEN] = calmPrefs.accentGreen.coerceIn(0f, 1f)
             prefs[Keys.CALM_ACCENT_BLUE] = calmPrefs.accentBlue.coerceIn(0f, 1f)
             prefs[Keys.CALM_ACCENT_CUSTOMIZED] = calmPrefs.customAccentEnabled
+            prefs[Keys.CALM_ARTWORK_COLORS_ENABLED] = calmPrefs.artworkColorsEnabled
+            prefs[Keys.CALM_MUSIC_VISUALS_ENABLED] = calmPrefs.musicVisualsEnabled
         }
     }
 

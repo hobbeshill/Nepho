@@ -448,6 +448,10 @@
     <string name="action_done">Done</string>
 
     <!-- Starlight Bokeh, Touch Ripples & Reflection Categories -->
+    <string name="calm_artwork_colors_label">Album art colors</string>
+    <string name="calm_artwork_colors_desc">Tint Nepho\'s accent colors from the artwork of the song playing</string>
+    <string name="calm_music_visuals_label">Music visuals</string>
+    <string name="calm_music_visuals_desc">While music plays, animate the whole app to the beat and mood (metal, lofi, Christmas, country…). Allow microphone access for true beat sync; otherwise the mood sets the rhythm</string>
     <string name="calm_starlight_label">Starlight bokeh particles</string>
     <string name="calm_starlight_desc">Soft glowing light motes drifting slowly behind your home screen</string>
     <string name="calm_touch_ripples_label">Touch &amp; pull ripple glow</string>
