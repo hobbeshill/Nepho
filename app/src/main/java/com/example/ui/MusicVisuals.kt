@@ -229,7 +229,7 @@ private class BokehOrb(
 
 private fun buildOrbs(mood: MusicMood, accent: Color, size: Size, density: Float, rng: Random): List<BokehOrb> {
     val palette = listOf(mood.primary, mood.secondary, mood.tertiary, accent)
-    val count = (30 * density).toInt()
+    val count = (48 * density).toInt()
     return List(count) { i ->
         val depth = when {
             i % 3 == 0 -> 0.15f + rng.nextFloat() * 0.2f
@@ -426,7 +426,7 @@ private fun stepParticles(
         if (p.life <= 0f) it.remove()
     }
 
-    val cap = 170
+    val cap = 260
     val rate = mood.intensity * (0.6f + dyn.level) * (1f + dyn.build) // particles per frame budget scale
     fun spawn(x: Float, y: Float, vx: Float, vy: Float, sz: Float, life: Float, c: Color) {
         if (list.size >= cap) return
@@ -611,13 +611,14 @@ private fun DrawScope.drawMist(mood: MusicMood, dyn: VisualDynamics, t: Float) {
     val layers = listOf(
         Triple(0.30f, mood.secondary, 0.020f),
         Triple(0.62f, mood.primary, 0.030f),
-        Triple(0.90f, mood.tertiary, 0.025f)
+        Triple(0.90f, mood.tertiary, 0.025f),
+        Triple(0.12f, mood.primary, 0.017f)
     )
     layers.forEachIndexed { i, (yFrac, color, speed) ->
         val cx = w * (0.5f + 0.35f * sin(t * speed * 6.28f + i * 2f))
         val cy = h * (yFrac + 0.03f * sin(t * 0.2f + i))
         val radius = w * (0.9f + 0.1f * dyn.low)
-        val alpha = 0.05f + 0.05f * dyn.level + 0.03f * dyn.pulse
+        val alpha = 0.07f + 0.06f * dyn.level + 0.04f * dyn.pulse
         drawCircle(
             brush = Brush.radialGradient(
                 listOf(color.copy(alpha = alpha), Color.Transparent),
@@ -635,7 +636,7 @@ private fun DrawScope.drawOrbs(orbs: List<BokehOrb>, dyn: VisualDynamics, t: Flo
         val swell = 1f + 0.15f * dyn.low * o.depth + 0.08f * dyn.pulse
         val r = o.radius.dp.toPx() / 2.2f * swell
         val twinkle = 0.75f + 0.25f * sin(t * (0.6f + o.depth) + o.phase)
-        val base = 0.10f + 0.14f * (1f - o.depth)
+        val base = 0.13f + 0.16f * (1f - o.depth)
         val alpha = ((base + 0.10f * dyn.pulse * o.depth + 0.05f * dyn.build) * twinkle).coerceAtMost(0.4f)
         val c = Offset(o.x, o.y)
         drawCircle(
