@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val visualsActive = calmVisualPrefs.musicVisualsEnabled &&
-                    mediaState.isActive && mediaState.isPlaying &&
+                    mediaState.isActive &&
                     calmVisualPrefs.animationPace != com.example.data.local.CalmAnimationPace.STILL
                 var audioGranted by remember {
                     mutableStateOf(
@@ -130,8 +130,8 @@ class MainActivity : ComponentActivity() {
                 val audioPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
                 ) { granted -> audioGranted = granted }
-                LaunchedEffect(visualsActive) {
-                    if (visualsActive && !audioGranted && !askedForAudio) {
+                LaunchedEffect(visualsActive, mediaState.isPlaying) {
+                    if (visualsActive && mediaState.isPlaying && !audioGranted && !askedForAudio) {
                         askedForAudio = true
                         audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
@@ -195,7 +195,8 @@ class MainActivity : ComponentActivity() {
                     com.example.ui.MusicVisualOverlay(
                         mediaState = mediaState,
                         accent = com.example.ui.theme.LocalNephoPalette.current.accent,
-                        audioPermissionGranted = audioGranted
+                        audioPermissionGranted = audioGranted,
+                        isPlaying = mediaState.isPlaying
                     )
                 }
                 }

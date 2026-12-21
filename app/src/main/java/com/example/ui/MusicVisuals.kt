@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -270,8 +271,10 @@ fun MusicVisualOverlay(
     mediaState: MediaPlaybackState,
     accent: Color,
     audioPermissionGranted: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isPlaying: Boolean = true
 ) {
+    val playing by rememberUpdatedState(isPlaying)
     val mood = remember(mediaState.genre, mediaState.title, mediaState.artist, mediaState.album) {
         MusicMood.classify(mediaState)
     }
@@ -329,7 +332,7 @@ fun MusicVisualOverlay(
                 val dt = if (last == 0L) 0.016f else ((now - last) / 1e9f).coerceIn(0f, 0.05f)
                 last = now
 
-                val live = signal.live
+                val live = signal.live && playing
                 val wall = System.nanoTime()
                 var beat = false
                 var highBeat = false
@@ -355,7 +358,7 @@ fun MusicVisualOverlay(
                     }
                 } else {
                     val interval = (60e9f / mood.bpm).toLong()
-                    if (wall - syntheticBeatNanos >= interval) {
+                    if (playing && wall - syntheticBeatNanos >= interval) {
                         syntheticBeatNanos = wall
                         beat = true
                         syntheticBeatCount++
@@ -370,7 +373,7 @@ fun MusicVisualOverlay(
                 dyn.dropFlash *= exp(-dt * 1.6f)
 
                 val follow = min(1f, dt * 4f)
-                dyn.level += ((if (live) signal.level else 0.35f + 0.25f * mood.intensity) - dyn.level) * follow
+                dyn.level += ((if (live) signal.level else if (playing) 0.35f + 0.25f * mood.intensity else 0.18f) - dyn.level) * follow
                 dyn.low += ((if (live) signal.low else 0f) - dyn.low) * follow
                 dyn.mid += ((if (live) signal.mid else 0f) - dyn.mid) * follow
                 dyn.high += ((if (live) signal.high else 0f) - dyn.high) * follow
