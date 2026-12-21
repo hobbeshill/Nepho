@@ -498,7 +498,7 @@ fun NephoApp(
                 raw
             } else {
                 // Rows carrying the user's own replies always stay so sent messages show beside incoming ones.
-                val hasUserContent = { item: PulseNotificationItem ->
+                val hasUserContent = { item: com.example.data.PulseNotificationItem ->
                     item.replies.isNotEmpty() || item.conversationTurns.any { it.isFromUser }
                 }
                 when (selectedTab) {
