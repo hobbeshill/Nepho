@@ -231,6 +231,7 @@ private fun AmbientModeSoundControls(
                     AmbientNoiseType.OFF -> R.string.calm_sound_noise_off
                     AmbientNoiseType.BROWN -> R.string.calm_sound_noise_brown
                     AmbientNoiseType.PINK -> R.string.calm_sound_noise_pink
+                    AmbientNoiseType.WHITE -> R.string.calm_sound_noise_white
                     AmbientNoiseType.RAIN -> R.string.calm_sound_noise_rain
                     AmbientNoiseType.OCEAN -> R.string.calm_sound_noise_ocean
                     AmbientNoiseType.WIND -> R.string.calm_sound_noise_wind

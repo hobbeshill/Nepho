@@ -104,7 +104,8 @@ enum class AmbientNoiseType {
     PINK,
     RAIN,
     OCEAN,
-    WIND
+    WIND,
+    WHITE
 }
 
 /** Continuous ambient soundscape settings for one playback profile. */
