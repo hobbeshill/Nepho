@@ -497,10 +497,14 @@ fun NephoApp(
             val scoped = if (!priorityShieldPrefs.enabled) {
                 raw
             } else {
+                // Rows carrying the user's own replies always stay so sent messages show beside incoming ones.
+                val hasUserContent = { item: PulseNotificationItem ->
+                    item.replies.isNotEmpty() || item.conversationTurns.any { it.isFromUser }
+                }
                 when (selectedTab) {
-                    PulseTab.FEED -> raw.filter { PriorityShieldPolicy.isPriorityItem(it, priorityShieldPrefs) }
-                    PulseTab.QUIET -> raw.filter { !PriorityShieldPolicy.isPriorityItem(it, priorityShieldPrefs) && !it.isStarred }
-                    PulseTab.STARRED -> raw.filter { it.isStarred }
+                    PulseTab.FEED -> raw.filter { PriorityShieldPolicy.isPriorityItem(it, priorityShieldPrefs) || hasUserContent(it) }
+                    PulseTab.QUIET -> raw.filter { (!PriorityShieldPolicy.isPriorityItem(it, priorityShieldPrefs) && !it.isStarred) || hasUserContent(it) }
+                    PulseTab.STARRED -> raw.filter { it.isStarred || hasUserContent(it) }
                 }.ifEmpty { raw }
             }
             scoped.sortedBy { it.postTime }

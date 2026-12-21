@@ -277,12 +277,15 @@ class PulseRepository private constructor(
         val parsedUrls = UrlExtractor.extractUrls(title, body)
         val urlStrings = parsedUrls.map { it.url }
         val preserveStar = existing?.isStarred == true
+        // The user's own reply keeps the thread in the Priority inbox even when it arrives as a new row.
+        val inheritedPriorityChannel = (existing?.sourceChannel?.let { listOf(it) }.orEmpty() +
+            if (isSelfUpdate) recentThreadRows.map { it.sourceChannel } else emptyList())
+            .firstOrNull { PriorityShieldPolicy.decodePriorityContactId(it) != null }
         val effectiveSourceChannel = if (
-            existing != null &&
-            PriorityShieldPolicy.decodePriorityContactId(existing.sourceChannel) != null &&
+            inheritedPriorityChannel != null &&
             PriorityShieldPolicy.decodePriorityContactId(sourceChannel) == null
         ) {
-            existing.sourceChannel
+            inheritedPriorityChannel
         } else {
             sourceChannel
         }
