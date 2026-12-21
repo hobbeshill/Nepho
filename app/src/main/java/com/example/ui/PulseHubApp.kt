@@ -255,7 +255,7 @@ fun NephoApp(
             context = context,
             lifecycle = lifecycle,
             initialSettings = calmSoundPrefs.home,
-            allowBackgroundPlayback = false,
+            allowBackgroundPlayback = true,
             silenceTouchSounds = soundEngine::silence
         )
     }
