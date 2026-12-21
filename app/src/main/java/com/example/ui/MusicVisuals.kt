@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.launcher.MediaPlaybackState
@@ -398,10 +399,11 @@ fun MusicVisualOverlay(
         }
     }
 
+    val tiltPhase = LocalCalmLightingPhase.current
     Canvas(modifier.fillMaxSize()) {
         canvasSize.value = size
         val t = frameNanos / 1e9f
-        drawMood(mood, particles, orbs, dyn, t, accent)
+        drawMood(mood, particles, orbs, dyn, t, accent, tiltPhase.tiltX, tiltPhase.tiltY)
     }
 }
 
@@ -511,7 +513,9 @@ private fun DrawScope.drawMood(
     orbs: List<BokehOrb>,
     dyn: VisualDynamics,
     t: Float,
-    accent: Color
+    accent: Color,
+    tiltX: Float,
+    tiltY: Float
 ) {
     val pulse = dyn.pulse
     val level = dyn.level
@@ -570,41 +574,43 @@ private fun DrawScope.drawMood(
     }
 
     drawMist(mood, dyn, t)
-    drawOrbs(orbs, dyn, t, near = false)
+    drawOrbs(orbs, dyn, t, near = false, tiltX = tiltX, tiltY = tiltY)
 
-    for (p in particles) {
-        val age = (p.life / p.maxLife).coerceIn(0f, 1f)
-        val fade = min(age * 3f, 1f) * min((1f - age) * 6f + 0.2f, 1f)
-        val alpha = fade * when (mood) {
-            MusicMood.LOFI, MusicMood.CLASSICAL -> 0.16f
-            MusicMood.COUNTRY -> (0.35f + 0.4f * (0.5f + 0.5f * sin(t * 3f + p.phase)) + 0.3f * dyn.highPulse).coerceAtMost(1f)
-            else -> 0.75f
-        }
-        when (mood) {
-            MusicMood.LOFI, MusicMood.CLASSICAL -> {
-                val r = p.size * (1f + 0.5f * dyn.low)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        listOf(p.color.copy(alpha = (alpha * (1f + dyn.low)).coerceAtMost(0.4f)), Color.Transparent),
-                        center = Offset(p.x, p.y), radius = r
-                    ),
-                    radius = r, center = Offset(p.x, p.y)
-                )
+    translate(left = -tiltX * w * 0.05f, top = tiltY * w * 0.05f) {
+        for (p in particles) {
+            val age = (p.life / p.maxLife).coerceIn(0f, 1f)
+            val fade = min(age * 3f, 1f) * min((1f - age) * 6f + 0.2f, 1f)
+            val alpha = fade * when (mood) {
+                MusicMood.LOFI, MusicMood.CLASSICAL -> 0.16f
+                MusicMood.COUNTRY -> (0.35f + 0.4f * (0.5f + 0.5f * sin(t * 3f + p.phase)) + 0.3f * dyn.highPulse).coerceAtMost(1f)
+                else -> 0.75f
             }
-            MusicMood.METAL, MusicMood.ROCK -> drawLine(
-                color = p.color.copy(alpha = alpha),
-                start = Offset(p.x, p.y),
-                end = Offset(p.x - p.vx * 0.05f, p.y - p.vy * 0.05f),
-                strokeWidth = p.size
-            )
-            else -> {
-                drawCircle(p.color.copy(alpha = alpha * 0.3f), p.size * 2.2f, Offset(p.x, p.y))
-                drawCircle(p.color.copy(alpha = alpha), p.size, Offset(p.x, p.y))
+            when (mood) {
+                MusicMood.LOFI, MusicMood.CLASSICAL -> {
+                    val r = p.size * (1f + 0.5f * dyn.low)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            listOf(p.color.copy(alpha = (alpha * (1f + dyn.low)).coerceAtMost(0.4f)), Color.Transparent),
+                            center = Offset(p.x, p.y), radius = r
+                        ),
+                        radius = r, center = Offset(p.x, p.y)
+                    )
+                }
+                MusicMood.METAL, MusicMood.ROCK -> drawLine(
+                    color = p.color.copy(alpha = alpha),
+                    start = Offset(p.x, p.y),
+                    end = Offset(p.x - p.vx * 0.05f, p.y - p.vy * 0.05f),
+                    strokeWidth = p.size
+                )
+                else -> {
+                    drawCircle(p.color.copy(alpha = alpha * 0.3f), p.size * 2.2f, Offset(p.x, p.y))
+                    drawCircle(p.color.copy(alpha = alpha), p.size, Offset(p.x, p.y))
+                }
             }
         }
     }
 
-    drawOrbs(orbs, dyn, t, near = true)
+    drawOrbs(orbs, dyn, t, near = true, tiltX = tiltX, tiltY = tiltY)
 }
 
 /** Slow, wide haze bands behind the content that add atmospheric depth. */
@@ -633,7 +639,14 @@ private fun DrawScope.drawMist(mood: MusicMood, dyn: VisualDynamics, t: Float) {
 }
 
 /** Far orbs are small and dim; near orbs are large, soft and ringed, which reads as depth of field. */
-private fun DrawScope.drawOrbs(orbs: List<BokehOrb>, dyn: VisualDynamics, t: Float, near: Boolean) {
+private fun DrawScope.drawOrbs(
+    orbs: List<BokehOrb>,
+    dyn: VisualDynamics,
+    t: Float,
+    near: Boolean,
+    tiltX: Float,
+    tiltY: Float
+) {
     for (o in orbs) {
         if ((o.depth >= 0.75f) != near) continue
         val swell = 1f + 0.15f * dyn.low * o.depth + 0.08f * dyn.pulse
@@ -641,7 +654,8 @@ private fun DrawScope.drawOrbs(orbs: List<BokehOrb>, dyn: VisualDynamics, t: Flo
         val twinkle = 0.75f + 0.25f * sin(t * (0.6f + o.depth) + o.phase)
         val base = 0.13f + 0.16f * (1f - o.depth)
         val alpha = ((base + 0.10f * dyn.pulse * o.depth + 0.05f * dyn.build) * twinkle).coerceAtMost(0.4f)
-        val c = Offset(o.x, o.y)
+        val shift = size.width * 0.09f * (0.2f + o.depth)
+        val c = Offset(o.x - tiltX * shift, o.y + tiltY * shift)
         drawCircle(
             brush = Brush.radialGradient(
                 listOf(o.color.copy(alpha = alpha), o.color.copy(alpha = alpha * 0.35f), Color.Transparent),

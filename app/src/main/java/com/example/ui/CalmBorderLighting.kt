@@ -1,6 +1,13 @@
 package com.example.ui
 
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.awaitCancellation
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +34,6 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -320,6 +326,10 @@ class CalmLightingPhase(
     /** Album art of the loaded track and how far its recessed collage has faded in (0..1). */
     var artwork by mutableStateOf<ImageBitmap?>(null)
     var artworkReveal by mutableFloatStateOf(0f)
+
+    /** Smoothed device tilt, each -1..1 (x: right tilt positive, y: top-toward-you positive). */
+    var tiltX by mutableFloatStateOf(0f)
+    var tiltY by mutableFloatStateOf(0f)
 }
 
 val LocalCalmLightingPhase = staticCompositionLocalOf { CalmLightingPhase() }
@@ -397,6 +407,37 @@ fun ProvideCalmLightingClock(
         }
     }
 
+    val context = LocalContext.current
+    LaunchedEffect(lifecycleOwner, timing.isMotionEnabled) {
+        if (!timing.isMotionEnabled) {
+            clockState.tiltX = 0f
+            clockState.tiltY = 0f
+            return@LaunchedEffect
+        }
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val sensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        if (sensorManager == null || sensor == null) return@LaunchedEffect
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val g = SensorManager.GRAVITY_EARTH
+                // Portrait-locked: x is left/right tilt, y relative to a typical hand-held angle
+                val targetX = (event.values[0] / g).coerceIn(-1f, 1f)
+                val targetY = ((event.values[1] / g) - 0.7f).coerceIn(-1f, 1f)
+                clockState.tiltX += (targetX - clockState.tiltX) * 0.06f
+                clockState.tiltY += (targetY - clockState.tiltY) * 0.06f
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+            try {
+                awaitCancellation()
+            } finally {
+                sensorManager.unregisterListener(listener)
+            }
+        }
+    }
+
     CompositionLocalProvider(
         LocalCalmLightingPhase provides clockState,
         content = content
@@ -424,7 +465,7 @@ fun Modifier.ambientCalmBackdrop(
 
         phase.artwork?.let { art ->
             if (phase.artworkReveal > 0.005f) {
-                drawAlbumArtCollage(art, phase.artworkReveal, phase.drift, palette)
+                drawAlbumArtCollage(art, phase.artworkReveal, phase.drift, phase.tiltX, phase.tiltY, palette)
             }
         }
 
@@ -543,29 +584,17 @@ private val agedArtFilter: ColorFilter by lazy {
     ColorFilter.colorMatrix(matrix)
 }
 
-/** One recessed fragment of the collage: source crop (fractions), placement, depth and drift. */
-private class ArtPiece(
-    val srcX: Float, val srcY: Float, val srcSize: Float,
-    val cx: Float, val cy: Float, val widthFrac: Float, val aspect: Float,
-    val rotation: Float, val alpha: Float, val driftScale: Float
-)
-
-private val artPieces = listOf(
-    ArtPiece(0.50f, 0.18f, 0.30f, 0.24f, 0.22f, 0.62f, 1.25f, -6f, 0.15f, 0.8f),
-    ArtPiece(0.18f, 0.55f, 0.32f, 0.80f, 0.42f, 0.55f, 1.0f, 5f, 0.13f, 1.2f),
-    ArtPiece(0.62f, 0.62f, 0.26f, 0.30f, 0.74f, 0.50f, 0.85f, 3f, 0.16f, 1.6f),
-    ArtPiece(0.30f, 0.30f, 0.22f, 0.78f, 0.86f, 0.38f, 1.1f, -4f, 0.12f, 2.0f)
-)
-
 /**
- * Deep-background collage built from the album art: one huge zoomed, faded close-up filling
- * the page, plus smaller crops at different depths. Everything is desaturated and warmed so it
- * reads as aged, recessed paper; feathered edges, grain and a dark veil push it far back.
+ * Deep-background close-up of the album art, zoomed to fill the page. It is desaturated and
+ * warmed so it reads as aged, recessed paper; grain and a dark veil push it far back, and it
+ * shifts very slightly with device tilt.
  */
 private fun DrawScope.drawAlbumArtCollage(
     art: ImageBitmap,
     reveal: Float,
     drift: Float,
+    tiltX: Float,
+    tiltY: Float,
     palette: NephoPalette
 ) {
     val w = size.width
@@ -580,8 +609,8 @@ private fun DrawScope.drawAlbumArtCollage(
     val zoom = 0.34f
     val cropW = (aw * zoom).toInt().coerceAtLeast(1)
     val cropH = (cropW * h / w).toInt().coerceIn(1, ah)
-    val srcX = ((aw - cropW) * (0.5f + 0.25f * d)).toInt().coerceIn(0, (aw - cropW).coerceAtLeast(0))
-    val srcY = ((ah - cropH) * (0.45f - 0.2f * d)).toInt().coerceIn(0, (ah - cropH).coerceAtLeast(0))
+    val srcX = ((aw - cropW) * (0.5f + 0.25f * d + 0.35f * tiltX)).toInt().coerceIn(0, (aw - cropW).coerceAtLeast(0))
+    val srcY = ((ah - cropH) * (0.45f - 0.2f * d + 0.35f * tiltY)).toInt().coerceIn(0, (ah - cropH).coerceAtLeast(0))
     drawImage(
         image = art,
         srcOffset = IntOffset(srcX, srcY),
@@ -592,42 +621,6 @@ private fun DrawScope.drawAlbumArtCollage(
         colorFilter = agedArtFilter,
         filterQuality = FilterQuality.Low
     )
-
-    // Mid-depth collage fragments, each drifting at its own pace for parallax
-    for (piece in artPieces) {
-        val pw = w * piece.widthFrac
-        val ph = pw * piece.aspect
-        val cx = w * piece.cx + d * w * 0.05f * piece.driftScale
-        val cy = h * piece.cy - d * h * 0.03f * piece.driftScale
-        val side = (minOf(aw, ah) * piece.srcSize).toInt().coerceAtLeast(1)
-        val sx = ((aw - side) * piece.srcX).toInt().coerceIn(0, (aw - side).coerceAtLeast(0))
-        val sy = ((ah - side) * piece.srcY).toInt().coerceIn(0, (ah - side).coerceAtLeast(0))
-        rotate(piece.rotation, Offset(cx, cy)) {
-            val left = cx - pw / 2f
-            val top = cy - ph / 2f
-            drawImage(
-                image = art,
-                srcOffset = IntOffset(sx, sy),
-                srcSize = IntSize(side, side),
-                dstOffset = IntOffset(left.toInt(), top.toInt()),
-                dstSize = IntSize(pw.toInt().coerceAtLeast(1), ph.toInt().coerceAtLeast(1)),
-                alpha = piece.alpha * r,
-                colorFilter = agedArtFilter,
-                filterQuality = FilterQuality.Low
-            )
-            // Feather the fragment edges into the background
-            val feather = pw * 0.22f
-            val bg = palette.background
-            drawRect(Brush.horizontalGradient(listOf(bg, Color.Transparent), startX = left, endX = left + feather),
-                Offset(left, top), Size(feather, ph))
-            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, bg), startX = left + pw - feather, endX = left + pw),
-                Offset(left + pw - feather, top), Size(feather, ph))
-            drawRect(Brush.verticalGradient(listOf(bg, Color.Transparent), startY = top, endY = top + feather),
-                Offset(left, top), Size(pw, feather))
-            drawRect(Brush.verticalGradient(listOf(Color.Transparent, bg), startY = top + ph - feather, endY = top + ph),
-                Offset(left, top + ph - feather), Size(pw, feather))
-        }
-    }
 
     // Aged-paper tint and a deep veil so the art sits far behind the content
     drawRect(Color(0xFF8A6A48).copy(alpha = 0.07f * r))
@@ -690,8 +683,11 @@ private fun DrawScope.drawStarlightBokehField(
                 3 -> warmGlow
                 else -> roseMist
             }
-            val cx = frame.normalizedX * size.width
-            val cy = frame.normalizedY * size.height
+            // Nearer (larger) motes shift more with tilt than distant ones, giving parallax depth
+            val depth = (spec.radiusDp / 28f).coerceIn(0.35f, 1.6f)
+            val parallax = if (motionEnabled) size.width * 0.07f * depth else 0f
+            val cx = frame.normalizedX * size.width - phase.tiltX * parallax
+            val cy = frame.normalizedY * size.height + phase.tiltY * parallax
             val radiusPx = (spec.radiusDp.dp.toPx() * frame.radiusScale * sizeScale).coerceAtLeast(1.2f)
             val center = Offset(cx, cy)
 
