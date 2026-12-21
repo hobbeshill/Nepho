@@ -169,7 +169,34 @@ internal object StarlightField {
      * 26 deterministic motes: 10 larger ultra-soft translucent bokeh orbs layered behind
      * 16 crisp starlight pinpoints for subtle nocturnal depth.
      */
-    val motes: List<StarlightMoteSpec> = listOf(
+    val motes: List<StarlightMoteSpec> by lazy { handPlacedMotes + generatedMotes() }
+
+    /** Deterministic extra layers: far/near bokeh for parallax depth plus a dense field of fine stars. */
+    private fun generatedMotes(): List<StarlightMoteSpec> {
+        var seed = 0x9E3779B1L
+        fun next(): Float {
+            seed = (seed * 1103515245L + 12345L) and 0x7FFFFFFFL
+            return (seed % 10_000L) / 10_000f
+        }
+        val extra = ArrayList<StarlightMoteSpec>()
+        // Large, slow, near-camera bokeh and small, faint, distant bokeh
+        repeat(10) {
+            extra += StarlightMoteSpec(next(), next(), 34f + next() * 26f, 0.006f + next() * 0.005f,
+                0.03f + next() * 0.02f, 0.18f + next() * 0.12f, next() * 6.28f, true, it % 5)
+        }
+        repeat(14) {
+            extra += StarlightMoteSpec(next(), next(), 10f + next() * 10f, 0.010f + next() * 0.008f,
+                0.02f + next() * 0.02f, 0.25f + next() * 0.2f, next() * 6.28f, true, (it + 2) % 5)
+        }
+        // Fine stars with varied twinkle speeds
+        repeat(34) {
+            extra += StarlightMoteSpec(next(), next(), 1.6f + next() * 2.4f, 0.012f + next() * 0.014f,
+                0.012f + next() * 0.012f, 0.4f + next() * 0.3f, next() * 6.28f, false, it % 5)
+        }
+        return extra
+    }
+
+    private val handPlacedMotes: List<StarlightMoteSpec> = listOf(
         // Soft bokeh orbs (background depth)
         StarlightMoteSpec(0.12f, 0.18f, 24f, 0.011f, 0.032f, 0.34f, 0.4f, true, 0),
         StarlightMoteSpec(0.84f, 0.24f, 28f, 0.009f, 0.028f, 0.29f, 1.8f, true, 1),
@@ -233,7 +260,7 @@ internal fun computeStarlightMoteFrame(
         0.72f
     }
 
-    val baseAlpha = if (spec.isSoftBokeh) 0.16f else 0.34f
+    val baseAlpha = if (spec.isSoftBokeh) 0.20f else 0.40f
     val maxAlpha = if (spec.isSoftBokeh) 0.28f else 0.56f
     val alpha = (baseAlpha * glowScale * twinkle * edgeFade).coerceIn(0f, maxAlpha)
     val radiusScale = 0.88f + 0.22f * twinkle
@@ -412,6 +439,16 @@ fun Modifier.ambientCalmBackdrop(
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
+                            palette.calmBlueBright.copy(alpha = (0.07f * scale * (0.6f + 0.4f * drift)).coerceIn(0f, 0.16f)),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * (0.5f + 0.2f * (breath - 0.5f)), size.height * (0.46f + 0.1f * drift)),
+                        radius = maxOf(size.width, size.height) * 0.5f
+                    )
+                )
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
                             palette.secondaryAccent.copy(alpha = (0.13f * scale * (0.68f + 0.32f * (1f - breath))).coerceIn(0f, 0.26f)),
                             palette.accent.copy(alpha = (0.045f * scale).coerceIn(0f, 0.10f)),
                             Color.Transparent
@@ -455,6 +492,17 @@ fun Modifier.ambientCalmBackdrop(
             }
         }
 
+        if (activeStyle != CalmBackdropStyle.OFF) {
+            // Soft vignette adds depth by darkening the edges
+            drawRect(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f)),
+                    center = Offset(size.width / 2f, size.height / 2f),
+                    radius = maxOf(size.width, size.height) * 0.78f
+                )
+            )
+        }
+
         if (showStarlight) {
             drawStarlightBokehField(
                 phase = phase,
@@ -476,6 +524,8 @@ private fun DrawScope.drawStarlightBokehField(
     val sizeScale = if (isCompactPreview) 0.62f else 1f
     val softMistWhite = lerp(palette.calmBlueBright, Color.White, 0.48f)
     val indigoMist = lerp(palette.secondaryAccent, palette.calmBlueBright, 0.35f)
+    val warmGlow = lerp(Color(0xFFFFE2B8), palette.accent, 0.25f)
+    val roseMist = lerp(Color(0xFFD9B8FF), palette.secondaryAccent, 0.3f)
 
     val motes = StarlightField.motes
     val step = if (isCompactPreview) 2 else 1
@@ -493,7 +543,9 @@ private fun DrawScope.drawStarlightBokehField(
             val baseColor = when (spec.colorVariant) {
                 0 -> palette.calmBlueBright
                 1 -> indigoMist
-                else -> softMistWhite
+                2 -> softMistWhite
+                3 -> warmGlow
+                else -> roseMist
             }
             val cx = frame.normalizedX * size.width
             val cy = frame.normalizedY * size.height
@@ -514,6 +566,14 @@ private fun DrawScope.drawStarlightBokehField(
                     radius = radiusPx,
                     center = center
                 )
+                if (radiusPx > 14.dp.toPx() * sizeScale) {
+                    drawCircle(
+                        color = baseColor.copy(alpha = frame.alpha * 0.55f),
+                        radius = radiusPx * 0.8f,
+                        center = center,
+                        style = Stroke(width = 1.1.dp.toPx())
+                    )
+                }
             } else {
                 // Soft outer starlight halo + luminous pinpoint core
                 val haloRadius = radiusPx * 2.5f
@@ -534,6 +594,12 @@ private fun DrawScope.drawStarlightBokehField(
                     radius = radiusPx * 0.52f,
                     center = center
                 )
+                if (spec.radiusDp > 3.2f) {
+                    val arm = radiusPx * 2.6f
+                    val sparkle = softMistWhite.copy(alpha = frame.alpha * 0.5f)
+                    drawLine(sparkle, Offset(cx - arm, cy), Offset(cx + arm, cy), strokeWidth = 0.8.dp.toPx())
+                    drawLine(sparkle, Offset(cx, cy - arm), Offset(cx, cy + arm), strokeWidth = 0.8.dp.toPx())
+                }
             }
         }
         index += step
