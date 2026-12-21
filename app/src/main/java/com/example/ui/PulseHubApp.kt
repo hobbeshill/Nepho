@@ -86,6 +86,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -240,6 +241,24 @@ fun NephoApp(
         dismissKeyboard()
         showShortcutDrawer = false
         showAlphabeticalAppDrawer = true
+    }
+
+    val lightingPhase = LocalCalmLightingPhase.current
+    val artworkShown = calmVisualPrefs.musicVisualsEnabled && mediaPlaybackState.isActive
+    SideEffect {
+        lightingPhase.artwork = if (artworkShown) mediaPlaybackState.artworkBitmap else null
+    }
+    val artworkTarget = when {
+        !artworkShown || mediaPlaybackState.artworkBitmap == null -> 0f
+        mediaPlaybackState.isPlaying -> 1f
+        else -> 0.3f
+    }
+    LaunchedEffect(artworkTarget) {
+        val from = lightingPhase.artworkReveal
+        androidx.compose.animation.core.Animatable(from).animateTo(
+            artworkTarget,
+            androidx.compose.animation.core.tween(if (artworkTarget > from) 2600 else 1400)
+        ) { lightingPhase.artworkReveal = value }
     }
 
     LaunchedEffect(pendingWidgetThreadId, allNotifications, priorityShieldPrefs) {

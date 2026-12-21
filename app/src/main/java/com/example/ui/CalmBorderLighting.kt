@@ -23,6 +23,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
@@ -309,6 +316,10 @@ class CalmLightingPhase(
     var backdropStyle by mutableStateOf(initialBackdropStyle)
     var starlightParticlesEnabled by mutableStateOf(initialStarlightParticlesEnabled)
     var touchRipplesEnabled by mutableStateOf(initialTouchRipplesEnabled)
+
+    /** Album art of the loaded track and how far its recessed collage has faded in (0..1). */
+    var artwork by mutableStateOf<ImageBitmap?>(null)
+    var artworkReveal by mutableFloatStateOf(0f)
 }
 
 val LocalCalmLightingPhase = staticCompositionLocalOf { CalmLightingPhase() }
@@ -411,6 +422,12 @@ fun Modifier.ambientCalmBackdrop(
         val drift = phase.drift.coerceIn(0f, 1f)
         val scale = phase.glowScale
 
+        phase.artwork?.let { art ->
+            if (phase.artworkReveal > 0.005f) {
+                drawAlbumArtCollage(art, phase.artworkReveal, phase.drift, palette)
+            }
+        }
+
         when (activeStyle) {
             CalmBackdropStyle.OFF -> Unit
             CalmBackdropStyle.SOFT_AURORA -> {
@@ -509,6 +526,132 @@ fun Modifier.ambientCalmBackdrop(
                 palette = palette
             )
         }
+    }
+}
+
+private val agedArtFilter: ColorFilter by lazy {
+    // Desaturate, then warm-shift toward faded sepia
+    val matrix = ColorMatrix().apply { setToSaturation(0.38f) }
+    matrix *= ColorMatrix(
+        floatArrayOf(
+            1.10f, 0f, 0f, 0f, 14f,
+            0f, 0.98f, 0f, 0f, 8f,
+            0f, 0f, 0.80f, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f
+        )
+    )
+    ColorFilter.colorMatrix(matrix)
+}
+
+/** One recessed fragment of the collage: source crop (fractions), placement, depth and drift. */
+private class ArtPiece(
+    val srcX: Float, val srcY: Float, val srcSize: Float,
+    val cx: Float, val cy: Float, val widthFrac: Float, val aspect: Float,
+    val rotation: Float, val alpha: Float, val driftScale: Float
+)
+
+private val artPieces = listOf(
+    ArtPiece(0.50f, 0.18f, 0.30f, 0.24f, 0.22f, 0.62f, 1.25f, -6f, 0.15f, 0.8f),
+    ArtPiece(0.18f, 0.55f, 0.32f, 0.80f, 0.42f, 0.55f, 1.0f, 5f, 0.13f, 1.2f),
+    ArtPiece(0.62f, 0.62f, 0.26f, 0.30f, 0.74f, 0.50f, 0.85f, 3f, 0.16f, 1.6f),
+    ArtPiece(0.30f, 0.30f, 0.22f, 0.78f, 0.86f, 0.38f, 1.1f, -4f, 0.12f, 2.0f)
+)
+
+/**
+ * Deep-background collage built from the album art: one huge zoomed, faded close-up filling
+ * the page, plus smaller crops at different depths. Everything is desaturated and warmed so it
+ * reads as aged, recessed paper; feathered edges, grain and a dark veil push it far back.
+ */
+private fun DrawScope.drawAlbumArtCollage(
+    art: ImageBitmap,
+    reveal: Float,
+    drift: Float,
+    palette: NephoPalette
+) {
+    val w = size.width
+    val h = size.height
+    val aw = art.width
+    val ah = art.height
+    if (aw <= 0 || ah <= 0) return
+    val r = reveal.coerceIn(0f, 1f)
+    val d = drift - 0.5f
+
+    // Deepest layer: heavily zoomed centre crop covering the whole page
+    val zoom = 0.34f
+    val cropW = (aw * zoom).toInt().coerceAtLeast(1)
+    val cropH = (cropW * h / w).toInt().coerceIn(1, ah)
+    val srcX = ((aw - cropW) * (0.5f + 0.25f * d)).toInt().coerceIn(0, (aw - cropW).coerceAtLeast(0))
+    val srcY = ((ah - cropH) * (0.45f - 0.2f * d)).toInt().coerceIn(0, (ah - cropH).coerceAtLeast(0))
+    drawImage(
+        image = art,
+        srcOffset = IntOffset(srcX, srcY),
+        srcSize = IntSize(cropW.coerceAtMost(aw), cropH),
+        dstOffset = IntOffset.Zero,
+        dstSize = IntSize(w.toInt(), h.toInt()),
+        alpha = 0.26f * r,
+        colorFilter = agedArtFilter,
+        filterQuality = FilterQuality.Low
+    )
+
+    // Mid-depth collage fragments, each drifting at its own pace for parallax
+    for (piece in artPieces) {
+        val pw = w * piece.widthFrac
+        val ph = pw * piece.aspect
+        val cx = w * piece.cx + d * w * 0.05f * piece.driftScale
+        val cy = h * piece.cy - d * h * 0.03f * piece.driftScale
+        val side = (minOf(aw, ah) * piece.srcSize).toInt().coerceAtLeast(1)
+        val sx = ((aw - side) * piece.srcX).toInt().coerceIn(0, (aw - side).coerceAtLeast(0))
+        val sy = ((ah - side) * piece.srcY).toInt().coerceIn(0, (ah - side).coerceAtLeast(0))
+        rotate(piece.rotation, Offset(cx, cy)) {
+            val left = cx - pw / 2f
+            val top = cy - ph / 2f
+            drawImage(
+                image = art,
+                srcOffset = IntOffset(sx, sy),
+                srcSize = IntSize(side, side),
+                dstOffset = IntOffset(left.toInt(), top.toInt()),
+                dstSize = IntSize(pw.toInt().coerceAtLeast(1), ph.toInt().coerceAtLeast(1)),
+                alpha = piece.alpha * r,
+                colorFilter = agedArtFilter,
+                filterQuality = FilterQuality.Low
+            )
+            // Feather the fragment edges into the background
+            val feather = pw * 0.22f
+            val bg = palette.background
+            drawRect(Brush.horizontalGradient(listOf(bg, Color.Transparent), startX = left, endX = left + feather),
+                Offset(left, top), Size(feather, ph))
+            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, bg), startX = left + pw - feather, endX = left + pw),
+                Offset(left + pw - feather, top), Size(feather, ph))
+            drawRect(Brush.verticalGradient(listOf(bg, Color.Transparent), startY = top, endY = top + feather),
+                Offset(left, top), Size(pw, feather))
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, bg), startY = top + ph - feather, endY = top + ph),
+                Offset(left, top + ph - feather), Size(pw, feather))
+        }
+    }
+
+    // Aged-paper tint and a deep veil so the art sits far behind the content
+    drawRect(Color(0xFF8A6A48).copy(alpha = 0.07f * r))
+    drawRect(
+        brush = Brush.radialGradient(
+            colors = listOf(Color.Transparent, palette.background.copy(alpha = 0.55f * r)),
+            center = Offset(w / 2f, h / 2f),
+            radius = maxOf(w, h) * 0.7f
+        )
+    )
+
+    // Film grain and dust specks
+    var seed = 0x5DEECE66DL
+    fun next(): Float {
+        seed = (seed * 1103515245L + 12345L) and 0x7FFFFFFFL
+        return (seed % 10_000L) / 10_000f
+    }
+    repeat(90) {
+        val dark = it % 3 != 0
+        drawCircle(
+            color = (if (dark) Color.Black else Color(0xFFF3E6CF)).copy(alpha = (0.05f + 0.05f * next()) * r),
+            radius = 0.5.dp.toPx() + next() * 1.1.dp.toPx(),
+            center = Offset(next() * w, next() * h)
+        )
     }
 }
 
