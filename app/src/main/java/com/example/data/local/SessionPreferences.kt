@@ -97,131 +97,6 @@ enum class CalmBackdropStyle {
     OFF
 }
 
-/** Optional low-frequency noise or synthesized nature texture layered beneath ambient pads. */
-enum class AmbientNoiseType {
-    OFF,
-    BROWN,
-    PINK,
-    RAIN,
-    OCEAN,
-    WIND,
-    WHITE
-}
-
-/** Continuous ambient soundscape settings for one playback profile. */
-data class AmbientSoundSettings(
-    val padsEnabled: Boolean = true,
-    val padVolume: Float = 1f,
-    val noiseType: AmbientNoiseType = AmbientNoiseType.BROWN,
-    val octaveShift: Int = 0,
-    val noiseOctaveShift: Int = 0,
-    val noiseVolume: Float = 1f,
-    val muted: Boolean = false,
-    val padOctaveShift: Int = 0,
-    val touchOctaveShift: Int = 0,
-    val touchVolume: Float = 1f,
-    val bowlsEnabled: Boolean = false,
-    val bowlVolume: Float = 1f
-) {
-    val frequencyMultiplier: Float
-        get() = 2f.pow(octaveShift.coerceIn(-2, 2))
-
-    /** Pads start one octave below the original voicing; follow the all-sound octave plus their own shift. */
-    val tonalFrequencyMultiplier: Float
-        get() = 0.5f * frequencyMultiplier * 2f.pow(padOctaveShift.coerceIn(-2, 2))
-
-    /** Touch tones and touch chords follow the all-sound octave plus their own shift. */
-    val touchFrequencyMultiplier: Float
-        get() = 0.5f * frequencyMultiplier * 2f.pow(touchOctaveShift.coerceIn(-2, 2))
-
-    /** Touch sound level scaling, clamped to the slider's 0–200% range. */
-    val touchGain: Float
-        get() = touchVolume.coerceIn(0f, 2f)
-
-    /** Noise spectrum follows the all-sound octave plus its own extra shift. */
-    val noiseFrequencyMultiplier: Float
-        get() = frequencyMultiplier * 2f.pow(noiseOctaveShift.coerceIn(-2, 2))
-
-    /** Noise level scaling, clamped to the slider's 0–200% range. */
-    val noiseGain: Float
-        get() = noiseVolume.coerceIn(0f, 2f)
-
-    /** Singing-bowl level scaling, clamped to the slider's 0–200% range. */
-    val bowlGain: Float
-        get() = bowlVolume.coerceIn(0f, 2f)
-
-    /** Pad level scaling, clamped to the slider's 0–200% range. */
-    val padGain: Float
-        get() = padVolume.coerceIn(0f, 2f)
-
-    /** True when this mode produces any continuous sound at all. */
-    val isAudible: Boolean
-        get() = !muted &&
-            ((padsEnabled && padGain > 0f) ||
-                (noiseType != AmbientNoiseType.OFF && noiseGain > 0f) ||
-                (bowlsEnabled && bowlGain > 0f))
-}
-
-/** One-tap soundscape recipes tuned for a quiet home screen. */
-enum class AmbientPreset(
-    val forSleep: Boolean,
-    private val padsEnabled: Boolean,
-    private val padVolume: Float,
-    private val noiseType: AmbientNoiseType,
-    private val noiseVolume: Float,
-    private val octaveShift: Int,
-    private val bowlsEnabled: Boolean,
-    private val bowlVolume: Float
-) {
-    DEEP_SLEEP(true, true, 0.55f, AmbientNoiseType.BROWN, 1.1f, -1, false, 1f),
-    RAINY_NIGHT(true, true, 0.35f, AmbientNoiseType.RAIN, 1.2f, 0, false, 1f),
-    OCEAN_DRIFT(true, true, 0.45f, AmbientNoiseType.OCEAN, 1.2f, -1, false, 1f),
-    FOREST_WIND(true, true, 0.4f, AmbientNoiseType.WIND, 1.1f, 0, false, 1f),
-    SOFT_STATIC(true, false, 1f, AmbientNoiseType.PINK, 1f, 0, false, 1f),
-    SINGING_BOWLS(false, true, 0.7f, AmbientNoiseType.OFF, 1f, 0, true, 1.2f),
-    CALM_SHORE(false, true, 0.6f, AmbientNoiseType.OCEAN, 0.9f, 0, true, 0.7f),
-    MOUNTAIN_AIR(false, true, 0.8f, AmbientNoiseType.WIND, 0.8f, 0, true, 0.8f),
-    GENTLE_RAIN(false, true, 0.5f, AmbientNoiseType.RAIN, 0.9f, 0, true, 0.6f),
-    PURE_STILLNESS(false, true, 1f, AmbientNoiseType.OFF, 1f, 0, false, 1f);
-
-    /** Applies this recipe while keeping the user's mute state and touch-sound settings. */
-    fun applyTo(settings: AmbientSoundSettings): AmbientSoundSettings = settings.copy(
-        padsEnabled = padsEnabled,
-        padVolume = padVolume,
-        noiseType = noiseType,
-        noiseVolume = noiseVolume,
-        octaveShift = octaveShift,
-        noiseOctaveShift = 0,
-        padOctaveShift = 0,
-        bowlsEnabled = bowlsEnabled,
-        bowlVolume = bowlVolume
-    )
-
-    /** True while the recipe-controlled settings still equal this preset. */
-    fun matches(settings: AmbientSoundSettings): Boolean {
-        val applied = applyTo(settings)
-        return applied.padsEnabled == settings.padsEnabled &&
-            applied.padVolume == settings.padVolume &&
-            applied.noiseType == settings.noiseType &&
-            applied.noiseVolume == settings.noiseVolume &&
-            applied.octaveShift == settings.octaveShift &&
-            applied.noiseOctaveShift == settings.noiseOctaveShift &&
-            applied.padOctaveShift == settings.padOctaveShift &&
-            applied.bowlsEnabled == settings.bowlsEnabled &&
-            applied.bowlVolume == settings.bowlVolume
-    }
-
-    companion object {
-        fun forMode(sleep: Boolean): List<AmbientPreset> = entries.filter { it.forSleep == sleep }
-    }
-}
-
-/** Per-screen ambient soundscape preferences. */
-data class CalmSoundPrefs(
-    val home: AmbientSoundSettings = AmbientSoundSettings(),
-    val meditation: AmbientSoundSettings = AmbientSoundSettings()
-)
-
 /** Low-stimulation visual, lighting, and animation preferences; defaults to calm minimalist serenity. */
 data class CalmVisualPrefs(
     val calmPaletteEnabled: Boolean = true,
@@ -233,7 +108,6 @@ data class CalmVisualPrefs(
     val backdropStyle: CalmBackdropStyle = CalmBackdropStyle.SOFT_AURORA,
     val starlightParticlesEnabled: Boolean = true,
     val touchRipplesEnabled: Boolean = true,
-    val touchSoundsEnabled: Boolean = true,
     val accentRed: Float = 143f / 255f,
     val accentGreen: Float = 168f / 255f,
     val accentBlue: Float = 184f / 255f,
@@ -342,37 +216,10 @@ class SessionPreferences(private val context: Context) {
         val CALM_ARTWORK_COLORS_ENABLED = booleanPreferencesKey("calm_artwork_colors_enabled")
         val CALM_MUSIC_VISUALS_ENABLED = booleanPreferencesKey("calm_music_visuals_enabled")
         val CALM_TOUCH_RIPPLES_ENABLED = booleanPreferencesKey("calm_touch_ripples_enabled")
-        val CALM_TOUCH_SOUNDS_ENABLED = booleanPreferencesKey("calm_touch_sounds_enabled")
         val CALM_ACCENT_RED = floatPreferencesKey("calm_accent_red")
         val CALM_ACCENT_GREEN = floatPreferencesKey("calm_accent_green")
         val CALM_ACCENT_BLUE = floatPreferencesKey("calm_accent_blue")
         val CALM_ACCENT_CUSTOMIZED = booleanPreferencesKey("calm_accent_customized")
-        val CALM_SOUND_HOME_PADS_ENABLED = booleanPreferencesKey("calm_sound_home_pads_enabled")
-        val CALM_SOUND_HOME_PAD_VOLUME = floatPreferencesKey("calm_sound_home_pad_volume")
-        val CALM_SOUND_HOME_NOISE_TYPE = stringPreferencesKey("calm_sound_home_noise_type")
-        val CALM_SOUND_HOME_PAD_REGISTER = stringPreferencesKey("calm_sound_home_pad_register")
-        val CALM_SOUND_HOME_OCTAVE = intPreferencesKey("calm_sound_home_octave")
-        val CALM_SOUND_HOME_NOISE_OCTAVE = intPreferencesKey("calm_sound_home_noise_octave")
-        val CALM_SOUND_HOME_PAD_OCTAVE = intPreferencesKey("calm_sound_home_pad_octave")
-        val CALM_SOUND_HOME_TOUCH_OCTAVE = intPreferencesKey("calm_sound_home_touch_octave")
-        val CALM_SOUND_HOME_TOUCH_VOLUME = floatPreferencesKey("calm_sound_home_touch_volume")
-        val CALM_SOUND_HOME_NOISE_VOLUME = floatPreferencesKey("calm_sound_home_noise_volume")
-        val CALM_SOUND_HOME_MUTED = booleanPreferencesKey("calm_sound_home_muted")
-        val CALM_SOUND_HOME_BOWLS_ENABLED = booleanPreferencesKey("calm_sound_home_bowls_enabled")
-        val CALM_SOUND_HOME_BOWL_VOLUME = floatPreferencesKey("calm_sound_home_bowl_volume")
-        val CALM_SOUND_MEDITATION_PADS_ENABLED = booleanPreferencesKey("calm_sound_meditation_pads_enabled")
-        val CALM_SOUND_MEDITATION_PAD_VOLUME = floatPreferencesKey("calm_sound_meditation_pad_volume")
-        val CALM_SOUND_MEDITATION_NOISE_TYPE = stringPreferencesKey("calm_sound_meditation_noise_type")
-        val CALM_SOUND_MEDITATION_PAD_REGISTER = stringPreferencesKey("calm_sound_meditation_pad_register")
-        val CALM_SOUND_MEDITATION_OCTAVE = intPreferencesKey("calm_sound_meditation_octave")
-        val CALM_SOUND_MEDITATION_NOISE_OCTAVE = intPreferencesKey("calm_sound_meditation_noise_octave")
-        val CALM_SOUND_MEDITATION_PAD_OCTAVE = intPreferencesKey("calm_sound_meditation_pad_octave")
-        val CALM_SOUND_MEDITATION_TOUCH_OCTAVE = intPreferencesKey("calm_sound_meditation_touch_octave")
-        val CALM_SOUND_MEDITATION_TOUCH_VOLUME = floatPreferencesKey("calm_sound_meditation_touch_volume")
-        val CALM_SOUND_MEDITATION_NOISE_VOLUME = floatPreferencesKey("calm_sound_meditation_noise_volume")
-        val CALM_SOUND_MEDITATION_MUTED = booleanPreferencesKey("calm_sound_meditation_muted")
-        val CALM_SOUND_MEDITATION_BOWLS_ENABLED = booleanPreferencesKey("calm_sound_meditation_bowls_enabled")
-        val CALM_SOUND_MEDITATION_BOWL_VOLUME = floatPreferencesKey("calm_sound_meditation_bowl_volume")
         val LAST_AUTO_RESTART_AT = longPreferencesKey("listener_last_auto_restart_at")
         val PRIORITY_SHIELD_ENABLED = booleanPreferencesKey("priority_shield_enabled")
         val PRIORITY_CONTACTS_JSON = stringPreferencesKey("priority_contacts_json")
@@ -478,48 +325,12 @@ class SessionPreferences(private val context: Context) {
             backdropStyle = parseEnum(prefs[Keys.CALM_BACKDROP_STYLE], CalmBackdropStyle.SOFT_AURORA),
             starlightParticlesEnabled = prefs[Keys.CALM_STARLIGHT_PARTICLES_ENABLED] ?: true,
             touchRipplesEnabled = prefs[Keys.CALM_TOUCH_RIPPLES_ENABLED] ?: true,
-            touchSoundsEnabled = prefs[Keys.CALM_TOUCH_SOUNDS_ENABLED] ?: true,
             accentRed = (prefs[Keys.CALM_ACCENT_RED] ?: (143f / 255f)).coerceIn(0f, 1f),
             accentGreen = (prefs[Keys.CALM_ACCENT_GREEN] ?: (168f / 255f)).coerceIn(0f, 1f),
             accentBlue = (prefs[Keys.CALM_ACCENT_BLUE] ?: (184f / 255f)).coerceIn(0f, 1f),
             customAccentEnabled = prefs[Keys.CALM_ACCENT_CUSTOMIZED] ?: false,
             artworkColorsEnabled = prefs[Keys.CALM_ARTWORK_COLORS_ENABLED] ?: true,
             musicVisualsEnabled = prefs[Keys.CALM_MUSIC_VISUALS_ENABLED] ?: true
-        )
-    }.distinctUntilChanged()
-
-    val calmSoundPrefsFlow: Flow<CalmSoundPrefs> = context.pulseSessionDataStore.data.map { prefs ->
-        CalmSoundPrefs(
-            home = AmbientSoundSettings(
-                padsEnabled = prefs[Keys.CALM_SOUND_HOME_PADS_ENABLED] ?: true,
-                padVolume = (prefs[Keys.CALM_SOUND_HOME_PAD_VOLUME] ?: 1f).coerceIn(0f, 2f),
-                noiseType = parseEnum(prefs[Keys.CALM_SOUND_HOME_NOISE_TYPE], AmbientNoiseType.BROWN),
-                octaveShift = (prefs[Keys.CALM_SOUND_HOME_OCTAVE]
-                    ?: legacyOctave(prefs[Keys.CALM_SOUND_HOME_PAD_REGISTER])).coerceIn(-2, 2),
-                noiseOctaveShift = (prefs[Keys.CALM_SOUND_HOME_NOISE_OCTAVE] ?: 0).coerceIn(-2, 2),
-                noiseVolume = (prefs[Keys.CALM_SOUND_HOME_NOISE_VOLUME] ?: 1f).coerceIn(0f, 2f),
-                muted = prefs[Keys.CALM_SOUND_HOME_MUTED] ?: false,
-                padOctaveShift = (prefs[Keys.CALM_SOUND_HOME_PAD_OCTAVE] ?: 0).coerceIn(-2, 2),
-                touchOctaveShift = (prefs[Keys.CALM_SOUND_HOME_TOUCH_OCTAVE] ?: 0).coerceIn(-2, 2),
-                touchVolume = (prefs[Keys.CALM_SOUND_HOME_TOUCH_VOLUME] ?: 1f).coerceIn(0f, 2f),
-                bowlsEnabled = prefs[Keys.CALM_SOUND_HOME_BOWLS_ENABLED] ?: false,
-                bowlVolume = (prefs[Keys.CALM_SOUND_HOME_BOWL_VOLUME] ?: 1f).coerceIn(0f, 2f)
-            ),
-            meditation = AmbientSoundSettings(
-                padsEnabled = prefs[Keys.CALM_SOUND_MEDITATION_PADS_ENABLED] ?: true,
-                padVolume = (prefs[Keys.CALM_SOUND_MEDITATION_PAD_VOLUME] ?: 1f).coerceIn(0f, 2f),
-                noiseType = parseEnum(prefs[Keys.CALM_SOUND_MEDITATION_NOISE_TYPE], AmbientNoiseType.BROWN),
-                octaveShift = (prefs[Keys.CALM_SOUND_MEDITATION_OCTAVE]
-                    ?: legacyOctave(prefs[Keys.CALM_SOUND_MEDITATION_PAD_REGISTER])).coerceIn(-2, 2),
-                noiseOctaveShift = (prefs[Keys.CALM_SOUND_MEDITATION_NOISE_OCTAVE] ?: 0).coerceIn(-2, 2),
-                noiseVolume = (prefs[Keys.CALM_SOUND_MEDITATION_NOISE_VOLUME] ?: 1f).coerceIn(0f, 2f),
-                muted = prefs[Keys.CALM_SOUND_MEDITATION_MUTED] ?: false,
-                padOctaveShift = (prefs[Keys.CALM_SOUND_MEDITATION_PAD_OCTAVE] ?: 0).coerceIn(-2, 2),
-                touchOctaveShift = (prefs[Keys.CALM_SOUND_MEDITATION_TOUCH_OCTAVE] ?: 0).coerceIn(-2, 2),
-                touchVolume = (prefs[Keys.CALM_SOUND_MEDITATION_TOUCH_VOLUME] ?: 1f).coerceIn(0f, 2f),
-                bowlsEnabled = prefs[Keys.CALM_SOUND_MEDITATION_BOWLS_ENABLED] ?: false,
-                bowlVolume = (prefs[Keys.CALM_SOUND_MEDITATION_BOWL_VOLUME] ?: 1f).coerceIn(0f, 2f)
-            )
         )
     }.distinctUntilChanged()
 
@@ -662,7 +473,6 @@ class SessionPreferences(private val context: Context) {
             prefs[Keys.CALM_BACKDROP_STYLE] = calmPrefs.backdropStyle.name
             prefs[Keys.CALM_STARLIGHT_PARTICLES_ENABLED] = calmPrefs.starlightParticlesEnabled
             prefs[Keys.CALM_TOUCH_RIPPLES_ENABLED] = calmPrefs.touchRipplesEnabled
-            prefs[Keys.CALM_TOUCH_SOUNDS_ENABLED] = calmPrefs.touchSoundsEnabled
             prefs[Keys.CALM_ACCENT_RED] = calmPrefs.accentRed.coerceIn(0f, 1f)
             prefs[Keys.CALM_ACCENT_GREEN] = calmPrefs.accentGreen.coerceIn(0f, 1f)
             prefs[Keys.CALM_ACCENT_BLUE] = calmPrefs.accentBlue.coerceIn(0f, 1f)
@@ -670,41 +480,6 @@ class SessionPreferences(private val context: Context) {
             prefs[Keys.CALM_ARTWORK_COLORS_ENABLED] = calmPrefs.artworkColorsEnabled
             prefs[Keys.CALM_MUSIC_VISUALS_ENABLED] = calmPrefs.musicVisualsEnabled
         }
-    }
-
-    suspend fun setCalmSoundPrefs(soundPrefs: CalmSoundPrefs) {
-        context.pulseSessionDataStore.edit { prefs ->
-            prefs[Keys.CALM_SOUND_HOME_PADS_ENABLED] = soundPrefs.home.padsEnabled
-            prefs[Keys.CALM_SOUND_HOME_PAD_VOLUME] = soundPrefs.home.padVolume.coerceIn(0f, 2f)
-            prefs[Keys.CALM_SOUND_HOME_NOISE_TYPE] = soundPrefs.home.noiseType.name
-            prefs[Keys.CALM_SOUND_HOME_OCTAVE] = soundPrefs.home.octaveShift.coerceIn(-2, 2)
-            prefs[Keys.CALM_SOUND_HOME_NOISE_OCTAVE] = soundPrefs.home.noiseOctaveShift.coerceIn(-2, 2)
-            prefs[Keys.CALM_SOUND_HOME_NOISE_VOLUME] = soundPrefs.home.noiseVolume.coerceIn(0f, 2f)
-            prefs[Keys.CALM_SOUND_HOME_MUTED] = soundPrefs.home.muted
-            prefs[Keys.CALM_SOUND_HOME_PAD_OCTAVE] = soundPrefs.home.padOctaveShift.coerceIn(-2, 2)
-            prefs[Keys.CALM_SOUND_HOME_TOUCH_OCTAVE] = soundPrefs.home.touchOctaveShift.coerceIn(-2, 2)
-            prefs[Keys.CALM_SOUND_HOME_TOUCH_VOLUME] = soundPrefs.home.touchVolume.coerceIn(0f, 2f)
-            prefs[Keys.CALM_SOUND_HOME_BOWLS_ENABLED] = soundPrefs.home.bowlsEnabled
-            prefs[Keys.CALM_SOUND_HOME_BOWL_VOLUME] = soundPrefs.home.bowlVolume.coerceIn(0f, 2f)
-            prefs[Keys.CALM_SOUND_MEDITATION_PADS_ENABLED] = soundPrefs.meditation.padsEnabled
-            prefs[Keys.CALM_SOUND_MEDITATION_PAD_VOLUME] = soundPrefs.meditation.padVolume.coerceIn(0f, 2f)
-            prefs[Keys.CALM_SOUND_MEDITATION_NOISE_TYPE] = soundPrefs.meditation.noiseType.name
-            prefs[Keys.CALM_SOUND_MEDITATION_OCTAVE] = soundPrefs.meditation.octaveShift.coerceIn(-2, 2)
-            prefs[Keys.CALM_SOUND_MEDITATION_NOISE_OCTAVE] = soundPrefs.meditation.noiseOctaveShift.coerceIn(-2, 2)
-            prefs[Keys.CALM_SOUND_MEDITATION_NOISE_VOLUME] = soundPrefs.meditation.noiseVolume.coerceIn(0f, 2f)
-            prefs[Keys.CALM_SOUND_MEDITATION_MUTED] = soundPrefs.meditation.muted
-            prefs[Keys.CALM_SOUND_MEDITATION_PAD_OCTAVE] = soundPrefs.meditation.padOctaveShift.coerceIn(-2, 2)
-            prefs[Keys.CALM_SOUND_MEDITATION_TOUCH_OCTAVE] = soundPrefs.meditation.touchOctaveShift.coerceIn(-2, 2)
-            prefs[Keys.CALM_SOUND_MEDITATION_TOUCH_VOLUME] = soundPrefs.meditation.touchVolume.coerceIn(0f, 2f)
-            prefs[Keys.CALM_SOUND_MEDITATION_BOWLS_ENABLED] = soundPrefs.meditation.bowlsEnabled
-            prefs[Keys.CALM_SOUND_MEDITATION_BOWL_VOLUME] = soundPrefs.meditation.bowlVolume.coerceIn(0f, 2f)
-        }
-    }
-
-    private fun legacyOctave(register: String?): Int = when (register) {
-        "DEEP" -> -1
-        "DEEPEST" -> -2
-        else -> 0
     }
 
     suspend fun ensureSessionOpenedAt(): Long {

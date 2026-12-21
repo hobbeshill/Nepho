@@ -45,8 +45,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.VolumeOff
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.DynamicFeed
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Home
@@ -122,10 +120,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
 import com.example.R
-import com.example.audio.AmbientPlaybackController
 import com.example.data.PriorityShieldPolicy
 import com.example.data.local.HomeSectionId
 import com.example.data.local.HomeSectionPrefs
@@ -190,7 +186,6 @@ fun NephoApp(
     val preferredMusicApp by viewModel.preferredMusicApp.collectAsStateWithLifecycle()
     val homeSections by viewModel.homeSections.collectAsStateWithLifecycle()
     val calmVisualPrefs by viewModel.calmVisualPrefs.collectAsStateWithLifecycle()
-    val calmSoundPrefs by viewModel.calmSoundPrefs.collectAsStateWithLifecycle()
     val priorityShieldPrefs by viewModel.priorityShieldPrefs.collectAsStateWithLifecycle()
     val isPullingMessages by viewModel.isPullingMessages.collectAsStateWithLifecycle()
     val recentPrioritySuggestions by viewModel.recentPrioritySuggestions.collectAsStateWithLifecycle()
@@ -211,7 +206,6 @@ fun NephoApp(
     val collapsedGroups = remember { mutableStateMapOf<String, Boolean>() }
     val collapsedQuietGroups = remember { mutableStateMapOf<String, Boolean>() }
     val collapsedStarredGroups = remember { mutableStateMapOf<String, Boolean>() }
-    val soundEngine = rememberCalmSoundEngine()
 
     var menuExpanded by remember { mutableStateOf(false) }
     var showComposeDialog by rememberSaveable { mutableStateOf(false) }
@@ -222,7 +216,6 @@ fun NephoApp(
     var showWeatherDialog by rememberSaveable { mutableStateOf(false) }
     var showMusicServiceDialog by rememberSaveable { mutableStateOf(false) }
     var showHomeSectionsDialog by rememberSaveable { mutableStateOf(false) }
-    var showHomeSoundDialog by rememberSaveable { mutableStateOf(false) }
     var showShortcutDrawer by rememberSaveable { mutableStateOf(false) }
     var showAlphabeticalAppDrawer by rememberSaveable { mutableStateOf(false) }
     var isAppSearchFocused by remember { mutableStateOf(false) }
@@ -247,31 +240,6 @@ fun NephoApp(
         dismissKeyboard()
         showShortcutDrawer = false
         showAlphabeticalAppDrawer = true
-    }
-
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val ambientController = remember(context, lifecycle) {
-        AmbientPlaybackController(
-            context = context,
-            lifecycle = lifecycle,
-            initialSettings = calmSoundPrefs.home,
-            allowBackgroundPlayback = true,
-            silenceTouchSounds = soundEngine::silence
-        )
-    }
-    DisposableEffect(ambientController) {
-        ambientController.start()
-        onDispose { ambientController.stop() }
-    }
-    LaunchedEffect(ambientController, calmSoundPrefs.home) {
-        ambientController.updateSettings(calmSoundPrefs.home)
-    }
-    LaunchedEffect(calmSoundPrefs.home.touchFrequencyMultiplier, calmSoundPrefs.home.touchGain) {
-        soundEngine.homeFrequencyMultiplier = calmSoundPrefs.home.touchFrequencyMultiplier
-        soundEngine.homeGainMultiplier = calmSoundPrefs.home.touchGain
-    }
-    LaunchedEffect(calmSoundPrefs.home.muted) {
-        soundEngine.silence()
     }
 
     LaunchedEffect(pendingWidgetThreadId, allNotifications, priorityShieldPrefs) {
@@ -398,14 +366,6 @@ fun NephoApp(
             onOpenSelectedService = viewModel::openPreferredMusicService,
             onGrantNotificationAccess = onOpenNotificationAccessSettings,
             onDismiss = { showMusicServiceDialog = false }
-        )
-    }
-
-    if (showHomeSoundDialog) {
-        CalmSoundDialog(
-            settings = calmSoundPrefs.home,
-            onSetSettings = { viewModel.setCalmSoundPrefs(calmSoundPrefs.copy(home = it)) },
-            onDismiss = { showHomeSoundDialog = false }
         )
     }
 
@@ -1059,49 +1019,6 @@ fun NephoApp(
                         },
                         actions = {
                             IconButton(
-                                onClick = {
-                                    viewModel.setCalmSoundPrefs(
-                                        calmSoundPrefs.copy(
-                                            home = calmSoundPrefs.home.copy(muted = !calmSoundPrefs.home.muted)
-                                        )
-                                    )
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("home_mute_all_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (!calmSoundPrefs.home.muted) {
-                                        Icons.AutoMirrored.Outlined.VolumeUp
-                                    } else {
-                                        Icons.AutoMirrored.Outlined.VolumeOff
-                                    },
-                                    contentDescription = stringResource(
-                                        if (calmSoundPrefs.home.muted) R.string.action_unmute_all_sounds
-                                        else R.string.action_mute_all_sounds
-                                    ),
-                                    tint = if (!calmSoundPrefs.home.muted) {
-                                        palette.emerald
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
-
-                            IconButton(
-                                onClick = { showHomeSoundDialog = true },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("home_sound_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Tune,
-                                    contentDescription = stringResource(R.string.action_home_sound_settings),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            IconButton(
                                 onClick = { showPriorityShieldDialog = true },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
@@ -1358,10 +1275,6 @@ fun NephoApp(
                     .calmTouchRippleOverlay(
                         controller = touchRippleController,
                         palette = palette
-                    )
-                    .calmTouchSounds(
-                        engine = soundEngine,
-                        enabled = calmVisualPrefs.touchSoundsEnabled && !calmSoundPrefs.home.muted
                     )
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
