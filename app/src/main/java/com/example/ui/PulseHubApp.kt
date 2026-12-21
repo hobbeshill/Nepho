@@ -1059,10 +1059,16 @@ fun NephoApp(
                         },
                         actions = {
                             IconButton(
-                                onClick = { showHomeSoundDialog = true },
+                                onClick = {
+                                    viewModel.setCalmSoundPrefs(
+                                        calmSoundPrefs.copy(
+                                            home = calmSoundPrefs.home.copy(muted = !calmSoundPrefs.home.muted)
+                                        )
+                                    )
+                                },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .testTag("home_sound_button")
+                                    .testTag("home_mute_all_button")
                             ) {
                                 Icon(
                                     imageVector = if (!calmSoundPrefs.home.muted) {
@@ -1070,12 +1076,28 @@ fun NephoApp(
                                     } else {
                                         Icons.AutoMirrored.Outlined.VolumeOff
                                     },
-                                    contentDescription = stringResource(R.string.action_home_sound_settings),
+                                    contentDescription = stringResource(
+                                        if (calmSoundPrefs.home.muted) R.string.action_unmute_all_sounds
+                                        else R.string.action_mute_all_sounds
+                                    ),
                                     tint = if (!calmSoundPrefs.home.muted) {
                                         palette.emerald
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     }
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { showHomeSoundDialog = true },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("home_sound_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Tune,
+                                    contentDescription = stringResource(R.string.action_home_sound_settings),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 

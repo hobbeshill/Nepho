@@ -168,6 +168,9 @@ class AmbientSynth(
                     sample += pinkState * PINK_MAKEUP * pinkGain
                 }
 
+                val whiteGain = noiseGains[AmbientNoiseType.WHITE.ordinal]
+                if (whiteGain > SILENCE_FLOOR) sample += white * WHITE_MAKEUP * whiteGain
+
                 val rainGain = noiseGains[AmbientNoiseType.RAIN.ordinal]
                 val oceanGain = noiseGains[AmbientNoiseType.OCEAN.ordinal]
                 if (rainGain > SILENCE_FLOOR || oceanGain > SILENCE_FLOOR) {
@@ -397,11 +400,12 @@ class AmbientSynth(
         private const val CHORD_FADE_SECONDS = 1.5
         private const val LEVEL_FADE_SECONDS = 0.5
         private const val BREATHE_HZ = 0.055
-        private const val PAD_GAIN = 0.30
+        private const val PAD_GAIN = 0.60
         private const val NOISE_GAIN = 0.036
         // Per-texture makeup gains equalise perceived loudness across noise types
         private const val BROWN_MAKEUP = 4.5
         private const val PINK_MAKEUP = 1.9
+        private const val WHITE_MAKEUP = 0.5
         private const val RAIN_MAKEUP = 1.2
         private const val OCEAN_MAKEUP = 2.9
         private const val WIND_MAKEUP = 2.5
