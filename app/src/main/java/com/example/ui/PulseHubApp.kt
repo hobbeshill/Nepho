@@ -186,6 +186,9 @@ fun NephoApp(
     val calendarScheduleState by viewModel.calendarScheduleState.collectAsStateWithLifecycle()
     val preferredMusicApp by viewModel.preferredMusicApp.collectAsStateWithLifecycle()
     val homeSections by viewModel.homeSections.collectAsStateWithLifecycle()
+    val hostedWidgetIds by viewModel.hostedWidgetIds.collectAsStateWithLifecycle()
+    val widgetAddFlow = rememberWidgetAddFlow(onWidgetAdded = viewModel::addHostedWidget)
+    HostedWidgetListeningEffect(active = hostedWidgetIds.isNotEmpty())
     val calmVisualPrefs by viewModel.calmVisualPrefs.collectAsStateWithLifecycle()
     val priorityShieldPrefs by viewModel.priorityShieldPrefs.collectAsStateWithLifecycle()
     val isPullingMessages by viewModel.isPullingMessages.collectAsStateWithLifecycle()
@@ -1335,7 +1338,8 @@ fun NephoApp(
                         val visibleLeftSections = orderedLandscapeLeftSections.filter {
                             homeSections.isVisible(it)
                         }
-                        if (visibleLeftSections.isNotEmpty() || !homeSections.showInbox) {
+                        // Always shown so the "Add widget drawer" entry stays reachable.
+                        run {
                             LazyColumn(
                                 state = landscapeLeftListState,
                                 modifier = Modifier
@@ -1348,6 +1352,11 @@ fun NephoApp(
                                 visibleLeftSections.forEach { sectionId ->
                                     emitHomeSection(sectionId)
                                 }
+                                hostedWidgetSectionItems(
+                                    widgetIds = hostedWidgetIds,
+                                    onAddWidget = widgetAddFlow.showPicker,
+                                    onRemoveWidget = viewModel::removeHostedWidget
+                                )
                                 if (showHomeCanvasQuote && !homeSections.showInbox) {
                                     item(key = "home_soothing_quote_left") {
                                         SoothingQuotesCard(
@@ -1367,7 +1376,7 @@ fun NephoApp(
 
                         if (homeSections.showInbox) {
                             val rightModifier = Modifier
-                                .weight(if (visibleLeftSections.isNotEmpty()) 0.55f else 1f)
+                                .weight(0.55f)
                                 .fillMaxHeight()
                             val rightContent: @Composable () -> Unit = {
                                 LazyColumn(
@@ -1425,6 +1434,12 @@ fun NephoApp(
                                 .forEach { sectionId ->
                                     emitHomeSection(sectionId)
                                 }
+
+                            hostedWidgetSectionItems(
+                                widgetIds = hostedWidgetIds,
+                                onAddWidget = widgetAddFlow.showPicker,
+                                onRemoveWidget = viewModel::removeHostedWidget
+                            )
 
                             if (showHomeCanvasQuote) {
                                 item(key = "home_soothing_quote_portrait") {
