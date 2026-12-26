@@ -64,6 +64,23 @@ enum class HomeSectionId {
     }
 }
 
+/** A reorderable home screen entry: either a built-in section or a hosted widget drawer. */
+sealed interface HomeEntry {
+    val key: String
+
+    data class Section(val id: HomeSectionId) : HomeEntry {
+        override val key: String get() = id.name
+    }
+
+    data class Widget(val widgetId: Int) : HomeEntry {
+        override val key: String get() = "$WIDGET_KEY_PREFIX$widgetId"
+    }
+
+    companion object {
+        const val WIDGET_KEY_PREFIX = "widget:"
+    }
+}
+
 /** Selectable calming border lighting style across Nepho. */
 enum class CalmLightingStyle {
     BREATHING_SWEEP,
@@ -127,10 +144,55 @@ data class HomeSectionPrefs(
     val showAppDrawer: Boolean = true,
     val showShortcutDock: Boolean = true,
     val sectionOrder: List<HomeSectionId> = HomeSectionId.DEFAULT_ORDER,
-    val minimizedSections: Set<HomeSectionId> = emptySet()
+    val minimizedSections: Set<HomeSectionId> = emptySet(),
+    /** Saved order of sections and widget drawers as [HomeEntry.key] values. */
+    val entryOrder: List<String> = emptyList(),
+    val widgetIds: List<Int> = emptyList()
 ) {
+    /** Sections and widget drawers interleaved; unknown/removed entries dropped, new ones appended. */
+    val normalizedEntries: List<HomeEntry>
+        get() {
+            val widgetSet = widgetIds.toSet()
+            val result = LinkedHashMap<String, HomeEntry>()
+            entryOrder.forEach { key ->
+                val widgetId = key.removePrefix(HomeEntry.WIDGET_KEY_PREFIX).toIntOrNull()
+                    ?.takeIf { key.startsWith(HomeEntry.WIDGET_KEY_PREFIX) }
+                if (widgetId != null) {
+                    if (widgetId in widgetSet) result[key] = HomeEntry.Widget(widgetId)
+                } else {
+                    runCatching { HomeSectionId.valueOf(key) }.getOrNull()
+                        ?.let { result[key] = HomeEntry.Section(it) }
+                }
+            }
+            // Sections not yet in entryOrder follow the legacy section order, then defaults.
+            HomeSectionId.normalizeOrder(sectionOrder).forEach { id ->
+                result.putIfAbsent(id.name, HomeEntry.Section(id))
+            }
+            widgetIds.forEach { id -> result.putIfAbsent("${HomeEntry.WIDGET_KEY_PREFIX}$id", HomeEntry.Widget(id)) }
+            return result.values.toList()
+        }
+
     val normalizedOrder: List<HomeSectionId>
-        get() = HomeSectionId.normalizeOrder(sectionOrder)
+        get() = normalizedEntries.filterIsInstance<HomeEntry.Section>().map { it.id }
+
+    fun isEntryVisible(entry: HomeEntry): Boolean = when (entry) {
+        is HomeEntry.Section -> isVisible(entry.id)
+        is HomeEntry.Widget -> true
+    }
+
+    fun moveEntry(key: String, delta: Int): HomeSectionPrefs {
+        val list = normalizedEntries.toMutableList()
+        val index = list.indexOfFirst { it.key == key }
+        if (index < 0) return this
+        val target = (index + delta).coerceIn(0, list.lastIndex)
+        if (target == index) return this
+        val entry = list.removeAt(index)
+        list.add(target, entry)
+        return copy(
+            entryOrder = list.map { it.key },
+            sectionOrder = list.filterIsInstance<HomeEntry.Section>().map { it.id }
+        )
+    }
 
     fun isVisible(id: HomeSectionId): Boolean = when (id) {
         HomeSectionId.CLOCK -> showClock
@@ -160,16 +222,7 @@ data class HomeSectionPrefs(
 
     fun toggleMinimized(id: HomeSectionId): HomeSectionPrefs = withMinimized(id, id !in minimizedSections)
 
-    fun moveSection(id: HomeSectionId, delta: Int): HomeSectionPrefs {
-        val list = normalizedOrder.toMutableList()
-        val index = list.indexOf(id)
-        if (index < 0) return this
-        val target = (index + delta).coerceIn(0, list.lastIndex)
-        if (target == index) return this
-        list.removeAt(index)
-        list.add(target, id)
-        return copy(sectionOrder = list)
-    }
+    fun moveSection(id: HomeSectionId, delta: Int): HomeSectionPrefs = moveEntry(id.name, delta)
 }
 
 private val Context.pulseSessionDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -296,7 +349,8 @@ class SessionPreferences(private val context: Context) {
     }.distinctUntilChanged()
 
     val homeSectionsFlow: Flow<HomeSectionPrefs> = context.pulseSessionDataStore.data.map { prefs ->
-        val decodedOrder = decodeStringList(prefs[Keys.HOME_SECTION_ORDER_JSON])
+        val rawOrder = decodeStringList(prefs[Keys.HOME_SECTION_ORDER_JSON])
+        val decodedOrder = rawOrder
             .mapNotNull { name -> runCatching { HomeSectionId.valueOf(name) }.getOrNull() }
         val decodedMinimized = decodeStringSet(prefs[Keys.HOME_MINIMIZED_SECTIONS_JSON])
             .mapNotNull { name -> runCatching { HomeSectionId.valueOf(name) }.getOrNull() }
@@ -311,7 +365,9 @@ class SessionPreferences(private val context: Context) {
             showAppDrawer = prefs[Keys.HOME_SHOW_APP_DRAWER] ?: true,
             showShortcutDock = prefs[Keys.HOME_SHOW_SHORTCUT_DOCK] ?: true,
             sectionOrder = HomeSectionId.normalizeOrder(decodedOrder),
-            minimizedSections = decodedMinimized
+            minimizedSections = decodedMinimized,
+            entryOrder = rawOrder,
+            widgetIds = decodeStringList(prefs[Keys.HOSTED_WIDGET_IDS_JSON]).mapNotNull { it.toIntOrNull() }
         )
     }.distinctUntilChanged()
 
@@ -448,7 +504,7 @@ class SessionPreferences(private val context: Context) {
     }
 
     suspend fun setHomeSections(sections: HomeSectionPrefs) {
-        val normalized = sections.normalizedOrder
+        val normalizedKeys = sections.normalizedEntries.map { it.key }
         context.pulseSessionDataStore.edit { prefs ->
             prefs[Keys.HOME_SHOW_CLOCK] = sections.showClock
             prefs[Keys.HOME_SHOW_MUSIC] = sections.showMusic
@@ -458,7 +514,7 @@ class SessionPreferences(private val context: Context) {
             prefs[Keys.HOME_SHOW_QUOTES] = sections.showQuotes
             prefs[Keys.HOME_SHOW_APP_DRAWER] = sections.showAppDrawer
             prefs[Keys.HOME_SHOW_SHORTCUT_DOCK] = sections.showShortcutDock
-            prefs[Keys.HOME_SECTION_ORDER_JSON] = encodeStringList(normalized.map { it.name })
+            prefs[Keys.HOME_SECTION_ORDER_JSON] = encodeStringList(normalizedKeys)
             prefs[Keys.HOME_MINIMIZED_SECTIONS_JSON] = encodeStringSet(sections.minimizedSections.map { it.name }.toSet())
         }
     }

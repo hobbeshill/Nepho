@@ -124,6 +124,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.PriorityShieldPolicy
+import com.example.data.local.HomeEntry
 import com.example.data.local.HomeSectionId
 import com.example.data.local.HomeSectionPrefs
 import com.example.launcher.LauncherAppInfo
@@ -566,14 +567,14 @@ fun NephoApp(
         priorityShieldEnabled = priorityShieldPrefs.enabled
     )
     val drawerItemCount = computeAppDrawerItemCount(groupedApps)
-    val orderedPortraitSections = homeSections.normalizedOrder
+    val orderedPortraitSections = homeSections.normalizedEntries
     val orderedLandscapeLeftSections = remember(orderedPortraitSections) {
-        orderedPortraitSections.filter { it != HomeSectionId.INBOX }
+        orderedPortraitSections.filter { it != HomeEntry.Section(HomeSectionId.INBOX) }
     }
     val portraitIndices = remember(homeSections, inboxItemCount, drawerItemCount) {
         computeSectionStartIndices(
             sections = homeSections,
-            orderedSectionIds = homeSections.normalizedOrder,
+            orderedSectionIds = homeSections.normalizedEntries,
             inboxItemCount = inboxItemCount,
             drawerItemCount = drawerItemCount
         )
@@ -989,6 +990,16 @@ fun NephoApp(
             }
         }
 
+        fun LazyListScope.emitHomeEntry(entry: HomeEntry) {
+            when (entry) {
+                is HomeEntry.Section -> emitHomeSection(entry.id)
+                is HomeEntry.Widget -> hostedWidgetItem(
+                    widgetId = entry.widgetId,
+                    onRemove = { viewModel.removeHostedWidget(entry.widgetId) }
+                )
+            }
+        }
+
         if (showShortcutDrawer) {
             ShortcutDrawerSheet(
                 pinnedApps = pinnedShortcutApps,
@@ -1336,7 +1347,7 @@ fun NephoApp(
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         val visibleLeftSections = orderedLandscapeLeftSections.filter {
-                            homeSections.isVisible(it)
+                            homeSections.isEntryVisible(it)
                         }
                         // Always shown so the "Add widget drawer" entry stays reachable.
                         run {
@@ -1349,14 +1360,10 @@ fun NephoApp(
                                 contentPadding = PaddingValues(vertical = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                visibleLeftSections.forEach { sectionId ->
-                                    emitHomeSection(sectionId)
+                                visibleLeftSections.forEach { entry ->
+                                    emitHomeEntry(entry)
                                 }
-                                hostedWidgetSectionItems(
-                                    widgetIds = hostedWidgetIds,
-                                    onAddWidget = widgetAddFlow.showPicker,
-                                    onRemoveWidget = viewModel::removeHostedWidget
-                                )
+                                hostedWidgetAddItem(onAddWidget = widgetAddFlow.showPicker)
                                 if (showHomeCanvasQuote && !homeSections.showInbox) {
                                     item(key = "home_soothing_quote_left") {
                                         SoothingQuotesCard(
@@ -1430,16 +1437,12 @@ fun NephoApp(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             orderedPortraitSections
-                                .filter { homeSections.isVisible(it) }
-                                .forEach { sectionId ->
-                                    emitHomeSection(sectionId)
+                                .filter { homeSections.isEntryVisible(it) }
+                                .forEach { entry ->
+                                    emitHomeEntry(entry)
                                 }
 
-                            hostedWidgetSectionItems(
-                                widgetIds = hostedWidgetIds,
-                                onAddWidget = widgetAddFlow.showPicker,
-                                onRemoveWidget = viewModel::removeHostedWidget
-                            )
+                            hostedWidgetAddItem(onAddWidget = widgetAddFlow.showPicker)
 
                             if (showHomeCanvasQuote) {
                                 item(key = "home_soothing_quote_portrait") {
@@ -2096,13 +2099,18 @@ private fun computeAppDrawerItemCount(
 
 private fun computeSectionStartIndices(
     sections: HomeSectionPrefs,
-    orderedSectionIds: List<HomeSectionId>,
+    orderedSectionIds: List<HomeEntry>,
     inboxItemCount: Int,
     drawerItemCount: Int
 ): Map<HomeSectionId, Int> {
     val indices = mutableMapOf<HomeSectionId, Int>()
     var cursor = 0
-    orderedSectionIds.forEach { sectionId ->
+    orderedSectionIds.forEach { entry ->
+        if (entry is HomeEntry.Widget) {
+            cursor += 1
+            return@forEach
+        }
+        val sectionId = (entry as HomeEntry.Section).id
         if (!sections.isVisible(sectionId)) return@forEach
         indices[sectionId] = cursor
         cursor += when {
