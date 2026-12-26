@@ -73,6 +73,7 @@ import com.example.data.PulseNotificationItem
 import com.example.data.ShadeMode
 import com.example.data.SupportedApp
 import com.example.data.local.CalmVisualPrefs
+import com.example.data.local.HomeEntry
 import com.example.data.local.HomeSectionId
 import com.example.data.local.HomeSectionPrefs
 import com.example.ui.theme.LocalNephoPalette
@@ -807,7 +808,8 @@ fun HomeSectionsDialog(
     onResetLayout: (() -> Unit)? = null
 ) {
     val palette = LocalNephoPalette.current
-    val orderedSections = sections.normalizedOrder
+    val orderedSections = sections.normalizedEntries
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -829,7 +831,24 @@ fun HomeSectionsDialog(
                     modifier = Modifier.padding(bottom = 2.dp)
                 )
 
-                orderedSections.forEachIndexed { index, sectionId ->
+                orderedSections.forEachIndexed { index, entry ->
+                    if (entry is HomeEntry.Widget) {
+                        val widgetLabel = remember(entry.widgetId) {
+                            com.example.launcher.HostedWidgets.manager(context)
+                                .getAppWidgetInfo(entry.widgetId)
+                                ?.loadLabel(context.packageManager)
+                        } ?: stringResource(R.string.widget_unavailable)
+                        HomeWidgetOrderRow(
+                            label = widgetLabel,
+                            idKey = "widget_${entry.widgetId}",
+                            canMoveUp = index > 0,
+                            canMoveDown = index < orderedSections.lastIndex,
+                            onMoveUp = { onSetSections(sections.moveEntry(entry.key, -1)) },
+                            onMoveDown = { onSetSections(sections.moveEntry(entry.key, 1)) }
+                        )
+                        return@forEachIndexed
+                    }
+                    val sectionId = (entry as HomeEntry.Section).id
                     val label = when (sectionId) {
                         HomeSectionId.CLOCK -> stringResource(R.string.home_section_clock)
                         HomeSectionId.MUSIC -> stringResource(R.string.home_section_music)
@@ -993,6 +1012,62 @@ private fun CalmToggleRow(
                 .semantics { contentDescription = title }
                 .testTag(testTag)
         )
+    }
+}
+
+@Composable
+private fun HomeWidgetOrderRow(
+    label: String,
+    idKey: String,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 4.dp)
+        )
+        IconButton(
+            onClick = onMoveUp,
+            enabled = canMoveUp,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("home_section_move_up_$idKey")
+        ) {
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowUp,
+                contentDescription = stringResource(R.string.home_section_move_up, label),
+                tint = if (canMoveUp) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        IconButton(
+            onClick = onMoveDown,
+            enabled = canMoveDown,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("home_section_move_down_$idKey")
+        ) {
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.home_section_move_down, label),
+                tint = if (canMoveDown) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }
 

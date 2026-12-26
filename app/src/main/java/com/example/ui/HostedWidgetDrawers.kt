@@ -158,14 +158,13 @@ fun HostedWidgetListeningEffect(active: Boolean) {
     }
 }
 
-fun LazyListScope.hostedWidgetSectionItems(
-    widgetIds: List<Int>,
-    onAddWidget: () -> Unit,
-    onRemoveWidget: (Int) -> Unit
-) {
-    items(widgetIds, key = { "hosted_widget_$it" }) { id ->
-        HostedWidgetDrawer(widgetId = id, onRemove = { onRemoveWidget(id) })
+fun LazyListScope.hostedWidgetItem(widgetId: Int, onRemove: () -> Unit) {
+    item(key = "hosted_widget_$widgetId") {
+        HostedWidgetDrawer(widgetId = widgetId, onRemove = onRemove)
     }
+}
+
+fun LazyListScope.hostedWidgetAddItem(onAddWidget: () -> Unit) {
     item(key = "hosted_widget_add") {
         val palette = LocalNephoPalette.current
         Surface(
