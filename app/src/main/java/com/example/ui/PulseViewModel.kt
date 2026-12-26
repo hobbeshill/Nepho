@@ -35,6 +35,7 @@ import com.example.data.isNativeReplyActionLabel
 import com.example.data.local.CalmVisualPrefs
 import com.example.data.local.CaptureDiagnosticEntity
 import com.example.data.local.HomeSectionId
+import com.example.launcher.HostedWidgets
 import com.example.data.local.HomeSectionPrefs
 import com.example.data.local.PulseDatabase
 import com.example.data.local.TaskItemEntity
@@ -132,6 +133,21 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     val homeSections: StateFlow<HomeSectionPrefs> =
         repository.sessionPreferences.homeSectionsFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeSectionPrefs())
+
+    val hostedWidgetIds: StateFlow<List<Int>> =
+        repository.sessionPreferences.hostedWidgetIdsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun addHostedWidget(id: Int) {
+        viewModelScope.launch { repository.sessionPreferences.addHostedWidgetId(id) }
+    }
+
+    fun removeHostedWidget(id: Int) {
+        viewModelScope.launch {
+            HostedWidgets.host(getApplication()).deleteAppWidgetId(id)
+            repository.sessionPreferences.removeHostedWidgetId(id)
+        }
+    }
 
     val calmVisualPrefs: StateFlow<CalmVisualPrefs> =
         repository.sessionPreferences.calmVisualPrefsFlow

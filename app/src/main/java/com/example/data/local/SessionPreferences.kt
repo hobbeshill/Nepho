@@ -203,6 +203,7 @@ class SessionPreferences(private val context: Context) {
         val HOME_SHOW_QUOTES = booleanPreferencesKey("home_show_quotes")
         val HOME_SHOW_APP_DRAWER = booleanPreferencesKey("home_show_app_drawer")
         val HOME_SHOW_SHORTCUT_DOCK = booleanPreferencesKey("home_show_shortcut_dock")
+        val HOSTED_WIDGET_IDS_JSON = stringPreferencesKey("hosted_widget_ids_json")
         val HOME_SECTION_ORDER_JSON = stringPreferencesKey("home_section_order_json")
         val HOME_MINIMIZED_SECTIONS_JSON = stringPreferencesKey("home_minimized_sections_json")
         val CALM_PALETTE_ENABLED = booleanPreferencesKey("calm_palette_enabled")
@@ -581,6 +582,26 @@ class SessionPreferences(private val context: Context) {
     suspend fun setUpdateGithubRepo(repoSlug: String) {
         context.pulseSessionDataStore.edit { prefs ->
             prefs[Keys.UPDATE_GITHUB_REPO] = repoSlug.trim()
+        }
+    }
+
+    val hostedWidgetIdsFlow: Flow<List<Int>> = context.pulseSessionDataStore.data.map { prefs ->
+        decodeStringList(prefs[Keys.HOSTED_WIDGET_IDS_JSON]).mapNotNull { it.toIntOrNull() }
+    }
+
+    suspend fun addHostedWidgetId(id: Int) {
+        context.pulseSessionDataStore.edit { prefs ->
+            val current = decodeStringList(prefs[Keys.HOSTED_WIDGET_IDS_JSON])
+            if (id.toString() !in current) {
+                prefs[Keys.HOSTED_WIDGET_IDS_JSON] = encodeStringList(current + id.toString())
+            }
+        }
+    }
+
+    suspend fun removeHostedWidgetId(id: Int) {
+        context.pulseSessionDataStore.edit { prefs ->
+            val current = decodeStringList(prefs[Keys.HOSTED_WIDGET_IDS_JSON])
+            prefs[Keys.HOSTED_WIDGET_IDS_JSON] = encodeStringList(current - id.toString())
         }
     }
 
