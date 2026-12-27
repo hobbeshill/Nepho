@@ -650,6 +650,17 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     fun onHomeButtonPressed() {
         _appSearchQuery.value = ""
         _homePressedEvents.tryEmit(Unit)
+        minimizeAllHomeSections()
+    }
+
+    private fun minimizeAllHomeSections() {
+        viewModelScope.launch {
+            val current = repository.sessionPreferences.homeSectionsFlow.first()
+            val all = HomeSectionId.entries.toSet()
+            if (current.minimizedSections != all) {
+                repository.sessionPreferences.setHomeSections(current.copy(minimizedSections = all))
+            }
+        }
     }
 
     fun refreshLauncherState() {
