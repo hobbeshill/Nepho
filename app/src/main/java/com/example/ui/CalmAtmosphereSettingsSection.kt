@@ -3,6 +3,8 @@ package com.example.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +32,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -196,6 +200,10 @@ fun CalmAtmosphereSettingsSection(
                     onSetCalmPrefs(calmPrefs.copy(accentBlue = it, customAccentEnabled = true))
                 }
             )
+            CalmColorSwatch(
+                color = Color(calmPrefs.accentRed.coerceIn(0f, 1f), calmPrefs.accentGreen.coerceIn(0f, 1f), calmPrefs.accentBlue.coerceIn(0f, 1f)),
+                testTag = "calm_accent_swatch"
+            )
         }
 
         CalmSelectorGroup(title = stringResource(R.string.calm_background_title)) {
@@ -222,6 +230,10 @@ fun CalmAtmosphereSettingsSection(
                 onValueChange = {
                     onSetCalmPrefs(calmPrefs.copy(backgroundBlue = it, customBackgroundEnabled = true))
                 }
+            )
+            CalmColorSwatch(
+                color = Color(calmPrefs.backgroundRed.coerceIn(0f, 1f), calmPrefs.backgroundGreen.coerceIn(0f, 1f), calmPrefs.backgroundBlue.coerceIn(0f, 1f)),
+                testTag = "calm_bg_swatch"
             )
             if (calmPrefs.customBackgroundEnabled) {
                 TextButton(
@@ -251,6 +263,45 @@ fun CalmAtmosphereSettingsSection(
                     .semantics { contentDescription = opacityLabel }
                     .testTag("calm_drawer_opacity_slider")
             )
+        }
+
+        CalmSelectorGroup(title = stringResource(R.string.calm_effect_color_title)) {
+            CalmColorSlider(
+                labelRes = R.string.calm_color_red,
+                value = calmPrefs.effectRed,
+                testTag = "calm_fx_red_slider",
+                onValueChange = {
+                    onSetCalmPrefs(calmPrefs.copy(effectRed = it, customEffectColorEnabled = true))
+                }
+            )
+            CalmColorSlider(
+                labelRes = R.string.calm_color_green,
+                value = calmPrefs.effectGreen,
+                testTag = "calm_fx_green_slider",
+                onValueChange = {
+                    onSetCalmPrefs(calmPrefs.copy(effectGreen = it, customEffectColorEnabled = true))
+                }
+            )
+            CalmColorSlider(
+                labelRes = R.string.calm_color_blue,
+                value = calmPrefs.effectBlue,
+                testTag = "calm_fx_blue_slider",
+                onValueChange = {
+                    onSetCalmPrefs(calmPrefs.copy(effectBlue = it, customEffectColorEnabled = true))
+                }
+            )
+            CalmColorSwatch(
+                color = Color(calmPrefs.effectRed.coerceIn(0f, 1f), calmPrefs.effectGreen.coerceIn(0f, 1f), calmPrefs.effectBlue.coerceIn(0f, 1f)),
+                testTag = "calm_fx_swatch"
+            )
+            if (calmPrefs.customEffectColorEnabled) {
+                TextButton(
+                    onClick = { onSetCalmPrefs(calmPrefs.copy(customEffectColorEnabled = false)) },
+                    modifier = Modifier.testTag("calm_fx_reset_button")
+                ) {
+                    Text(stringResource(R.string.calm_effect_color_reset))
+                }
+            }
         }
 
         // 1. Border Lighting Style
@@ -372,6 +423,26 @@ fun CalmAtmosphereSettingsSection(
                 onSetCalmPrefs(calmPrefs.copy(touchRipplesEnabled = enabled))
             }
         )
+    }
+}
+
+@Composable
+private fun CalmColorSwatch(color: Color, testTag: String) {
+    val hex = "#%06X".format(color.toArgb() and 0xFFFFFF)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(color)
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                .semantics { contentDescription = hex }
+                .testTag(testTag)
+        )
+        Text(text = hex, style = MaterialTheme.typography.labelMedium)
     }
 }
 
