@@ -246,24 +246,6 @@ fun NephoApp(
         showAlphabeticalAppDrawer = true
     }
 
-    val lightingPhase = LocalCalmLightingPhase.current
-    val artworkShown = calmVisualPrefs.musicVisualsEnabled && mediaPlaybackState.isActive
-    SideEffect {
-        lightingPhase.artwork = if (artworkShown) mediaPlaybackState.artworkBitmap else null
-    }
-    val artworkTarget = when {
-        !artworkShown || mediaPlaybackState.artworkBitmap == null -> 0f
-        mediaPlaybackState.isPlaying -> 1f
-        else -> 0.3f
-    }
-    LaunchedEffect(artworkTarget) {
-        val from = lightingPhase.artworkReveal
-        androidx.compose.animation.core.Animatable(from).animateTo(
-            artworkTarget,
-            androidx.compose.animation.core.tween(if (artworkTarget > from) 2600 else 1400)
-        ) { lightingPhase.artworkReveal = value }
-    }
-
     LaunchedEffect(pendingWidgetThreadId, allNotifications, priorityShieldPrefs) {
         val targetId = pendingWidgetThreadId ?: return@LaunchedEffect
         val matching = allNotifications.filter { it.threadId == targetId }

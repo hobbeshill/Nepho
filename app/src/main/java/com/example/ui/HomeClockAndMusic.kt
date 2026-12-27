@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -56,7 +57,9 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,6 +68,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -790,32 +797,13 @@ fun HomeMusicCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(54.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(palette.elevatedSurface),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (mediaState.artworkBitmap != null) {
-                            Image(
-                                bitmap = mediaState.artworkBitmap,
-                                contentDescription = stringResource(
-                                    R.string.music_artwork_desc,
-                                    mediaState.title
-                                ),
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Filled.Album,
-                                contentDescription = null,
-                                tint = accent,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                    }
+                    SpinningRecord(
+                        artwork = mediaState.artworkBitmap,
+                        contentDescription = stringResource(R.string.music_artwork_desc, mediaState.title),
+                        spinning = mediaState.isPlaying,
+                        accent = accent,
+                        modifier = Modifier.size(72.dp)
+                    )
 
                     Column(
                         modifier = Modifier.weight(1f),
@@ -1097,5 +1085,65 @@ fun HomeMusicCard(
                 }
             }
         }
+    }
+}
+
+/** Vinyl record that spins while music plays, with the album art as its centre label. */
+@Composable
+private fun SpinningRecord(
+    artwork: ImageBitmap?,
+    contentDescription: String,
+    spinning: Boolean,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalNephoPalette.current
+    var angle by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(spinning) {
+        if (!spinning) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            angle = (angle + (now - last) / 1_000_000_000f * 60f) % 360f
+            last = now
+        }
+    }
+    Box(modifier = modifier.graphicsLayer { rotationZ = angle }, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = size.minDimension / 2f
+            drawCircle(Color(0xFF121212), radius = r)
+            for (i in 1..5) {
+                drawCircle(
+                    Color.White.copy(alpha = 0.07f),
+                    radius = r * (0.52f + i * 0.085f),
+                    style = Stroke(width = 0.8f)
+                )
+            }
+            drawCircle(accent.copy(alpha = 0.35f), radius = r, style = Stroke(width = 1.5f))
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize(0.46f)
+                .clip(CircleShape)
+                .background(palette.elevatedSurface),
+            contentAlignment = Alignment.Center
+        ) {
+            if (artwork != null) {
+                Image(
+                    bitmap = artwork,
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.Album,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.fillMaxSize(0.6f)
+                )
+            }
+        }
+        Box(Modifier.fillMaxSize(0.07f).clip(CircleShape).background(Color(0xFF121212)))
     }
 }

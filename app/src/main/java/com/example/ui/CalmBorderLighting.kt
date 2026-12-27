@@ -323,10 +323,6 @@ class CalmLightingPhase(
     var starlightParticlesEnabled by mutableStateOf(initialStarlightParticlesEnabled)
     var touchRipplesEnabled by mutableStateOf(initialTouchRipplesEnabled)
 
-    /** Album art of the loaded track and how far its recessed collage has faded in (0..1). */
-    var artwork by mutableStateOf<ImageBitmap?>(null)
-    var artworkReveal by mutableFloatStateOf(0f)
-
     /** Smoothed device tilt, each -1..1 (x: right tilt positive, y: top-toward-you positive). */
     var tiltX by mutableFloatStateOf(0f)
     var tiltY by mutableFloatStateOf(0f)
@@ -463,12 +459,6 @@ fun Modifier.ambientCalmBackdrop(
         val drift = phase.drift.coerceIn(0f, 1f)
         val scale = phase.glowScale
 
-        phase.artwork?.let { art ->
-            if (phase.artworkReveal > 0.005f) {
-                drawAlbumArtCollage(art, phase.artworkReveal, phase.drift, phase.tiltX, phase.tiltY, palette)
-            }
-        }
-
         when (activeStyle) {
             CalmBackdropStyle.OFF -> Unit
             CalmBackdropStyle.SOFT_AURORA -> {
@@ -582,70 +572,6 @@ private val agedArtFilter: ColorFilter by lazy {
         )
     )
     ColorFilter.colorMatrix(matrix)
-}
-
-/**
- * Deep-background close-up of the album art, zoomed to fill the page. It is desaturated and
- * warmed so it reads as aged, recessed paper; grain and a dark veil push it far back, and it
- * shifts very slightly with device tilt.
- */
-private fun DrawScope.drawAlbumArtCollage(
-    art: ImageBitmap,
-    reveal: Float,
-    drift: Float,
-    tiltX: Float,
-    tiltY: Float,
-    palette: NephoPalette
-) {
-    val w = size.width
-    val h = size.height
-    val aw = art.width
-    val ah = art.height
-    if (aw <= 0 || ah <= 0) return
-    val r = reveal.coerceIn(0f, 1f)
-    val d = drift - 0.5f
-
-    // Deepest layer: heavily zoomed centre crop covering the whole page
-    val zoom = 0.34f
-    val cropW = (aw * zoom).toInt().coerceAtLeast(1)
-    val cropH = (cropW * h / w).toInt().coerceIn(1, ah)
-    val srcX = ((aw - cropW) * (0.5f + 0.25f * d + 0.35f * tiltX)).toInt().coerceIn(0, (aw - cropW).coerceAtLeast(0))
-    val srcY = ((ah - cropH) * (0.45f - 0.2f * d + 0.35f * tiltY)).toInt().coerceIn(0, (ah - cropH).coerceAtLeast(0))
-    drawImage(
-        image = art,
-        srcOffset = IntOffset(srcX, srcY),
-        srcSize = IntSize(cropW.coerceAtMost(aw), cropH),
-        dstOffset = IntOffset.Zero,
-        dstSize = IntSize(w.toInt(), h.toInt()),
-        alpha = 0.26f * r,
-        colorFilter = agedArtFilter,
-        filterQuality = FilterQuality.Low
-    )
-
-    // Aged-paper tint and a deep veil so the art sits far behind the content
-    drawRect(Color(0xFF8A6A48).copy(alpha = 0.07f * r))
-    drawRect(
-        brush = Brush.radialGradient(
-            colors = listOf(Color.Transparent, palette.background.copy(alpha = 0.55f * r)),
-            center = Offset(w / 2f, h / 2f),
-            radius = maxOf(w, h) * 0.7f
-        )
-    )
-
-    // Film grain and dust specks
-    var seed = 0x5DEECE66DL
-    fun next(): Float {
-        seed = (seed * 1103515245L + 12345L) and 0x7FFFFFFFL
-        return (seed % 10_000L) / 10_000f
-    }
-    repeat(90) {
-        val dark = it % 3 != 0
-        drawCircle(
-            color = (if (dark) Color.Black else Color(0xFFF3E6CF)).copy(alpha = (0.05f + 0.05f * next()) * r),
-            radius = 0.5.dp.toPx() + next() * 1.1.dp.toPx(),
-            center = Offset(next() * w, next() * h)
-        )
-    }
 }
 
 private fun DrawScope.drawStarlightBokehField(
