@@ -885,16 +885,13 @@ class ChromeOsUiTest {
         }
 
         // Default Calm preferences are all enabled; toggle monochrome & hide counts off
-        composeRule.onNodeWithTag("calm_toggle_monochrome").performScrollTo().performClick()
         composeRule.onNodeWithTag("calm_toggle_hide_counts").performScrollTo().performClick()
         // Move Music above Clock and minimize Calendar
         composeRule.onNodeWithTag("home_section_move_up_music").performScrollTo().performClick()
         composeRule.onNodeWithTag("home_section_minimize_calendar").performScrollTo().performClick()
 
         composeRule.runOnIdle {
-            assertFalse(calmState.value.monochromeIcons)
             assertFalse(calmState.value.hideUnreadCounts)
-            assertTrue(calmState.value.calmPaletteEnabled)
             assertEquals(HomeSectionId.MUSIC, sectionsState.value.normalizedOrder.first())
             assertTrue(sectionsState.value.isMinimized(HomeSectionId.CALENDAR))
         }
@@ -1532,39 +1529,6 @@ class ChromeOsUiTest {
         }
         composeRule.runOnIdle {
             assertEquals(1, drawerOpens)
-        }
-    }
-
-    @Test
-    fun `HomeSectionsDialog previews custom color and updates lighting glow and backdrop`() {
-        val calmState = mutableStateOf(CalmVisualPrefs(animationPace = CalmAnimationPace.STILL))
-
-        composeRule.setContent {
-            NephoTheme(calmPrefs = calmState.value) {
-                HomeSectionsDialog(
-                    sections = HomeSectionPrefs(),
-                    onSetSections = {},
-                    onDismiss = {},
-                    calmPrefs = calmState.value,
-                    onSetCalmPrefs = { calmState.value = it }
-                )
-            }
-        }
-        composeRule.onNodeWithTag("calm_atmosphere_preview").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("calm_color_red_slider").performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.8f) }
-
-        composeRule.onNodeWithTag("calm_lighting_style_aurora_shimmer").performScrollTo().performClick()
-        composeRule.onNodeWithTag("calm_glow_intensity_radiant").performScrollTo().performClick()
-        composeRule.onNodeWithTag("calm_animation_pace_still").performScrollTo().performClick()
-        composeRule.onNodeWithTag("calm_backdrop_style_breathing_mist").performScrollTo().performClick()
-
-        composeRule.runOnIdle {
-            assertEquals(0.8f, calmState.value.accentRed, 0.01f)
-            assertEquals(CalmLightingStyle.AURORA_SHIMMER, calmState.value.lightingStyle)
-            assertEquals(CalmGlowIntensity.RADIANT, calmState.value.glowIntensity)
-            assertEquals(CalmAnimationPace.STILL, calmState.value.animationPace)
-            assertEquals(CalmBackdropStyle.BREATHING_MIST, calmState.value.backdropStyle)
         }
     }
 

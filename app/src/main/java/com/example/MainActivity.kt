@@ -34,8 +34,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import com.example.ui.theme.ArtworkColorExtractor
-import com.example.ui.theme.ArtworkColors
 import com.example.ui.theme.NephoTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -68,15 +66,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val calmVisualPrefs by viewModel.calmVisualPrefs.collectAsStateWithLifecycle()
             val mediaState by viewModel.mediaPlaybackState.collectAsStateWithLifecycle()
-            val artworkBitmap = mediaState.artworkBitmap.takeIf {
-                mediaState.isActive && calmVisualPrefs.artworkColorsEnabled
-            }
-            val artworkColors by produceState<ArtworkColors?>(null, artworkBitmap) {
-                value = artworkBitmap?.let {
-                    withContext(Dispatchers.Default) { ArtworkColorExtractor.extract(it) }
-                }
-            }
-            NephoTheme(calmPrefs = calmVisualPrefs, artworkColors = artworkColors) {
+            NephoTheme(calmPrefs = calmVisualPrefs) {
                 val notificationPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
                 ) {
@@ -114,26 +104,6 @@ class MainActivity : ComponentActivity() {
                     }.onFailure { e ->
                         Log.w("MainActivity", "Device admin activation unavailable", e)
                         viewModel.notifyScreenLockUnavailable()
-                    }
-                }
-
-                val visualsActive = calmVisualPrefs.musicVisualsEnabled &&
-                    mediaState.isActive &&
-                    calmVisualPrefs.animationPace != com.example.data.local.CalmAnimationPace.STILL
-                var audioGranted by remember {
-                    mutableStateOf(
-                        checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-                            android.content.pm.PackageManager.PERMISSION_GRANTED
-                    )
-                }
-                var askedForAudio by rememberSaveable { mutableStateOf(false) }
-                val audioPermissionLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.RequestPermission()
-                ) { granted -> audioGranted = granted }
-                LaunchedEffect(visualsActive, mediaState.isPlaying) {
-                    if (visualsActive && mediaState.isPlaying && !audioGranted && !askedForAudio) {
-                        askedForAudio = true
-                        audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 }
 
@@ -191,14 +161,6 @@ class MainActivity : ComponentActivity() {
                     onHideKeyboard = ::hideSoftKeyboard,
                     onRestartNepho = { restartNephoCleanly(showToast = true) }
                 )
-                if (visualsActive) {
-                    com.example.ui.MusicVisualOverlay(
-                        mediaState = mediaState,
-                        accent = com.example.ui.theme.LocalNephoPalette.current.accent,
-                        audioPermissionGranted = audioGranted,
-                        isPlaying = mediaState.isPlaying
-                    )
-                }
                 }
             }
         }
