@@ -256,6 +256,7 @@ class SessionPreferences(private val context: Context) {
         val HOME_SHOW_QUOTES = booleanPreferencesKey("home_show_quotes")
         val HOME_SHOW_APP_DRAWER = booleanPreferencesKey("home_show_app_drawer")
         val HOME_SHOW_SHORTCUT_DOCK = booleanPreferencesKey("home_show_shortcut_dock")
+        val HOME_DRAWER_HEIGHTS_JSON = stringPreferencesKey("home_drawer_heights_json")
         val HOSTED_WIDGET_IDS_JSON = stringPreferencesKey("hosted_widget_ids_json")
         val HOME_SECTION_ORDER_JSON = stringPreferencesKey("home_section_order_json")
         val HOME_MINIMIZED_SECTIONS_JSON = stringPreferencesKey("home_minimized_sections_json")
@@ -638,6 +639,22 @@ class SessionPreferences(private val context: Context) {
     suspend fun setUpdateGithubRepo(repoSlug: String) {
         context.pulseSessionDataStore.edit { prefs ->
             prefs[Keys.UPDATE_GITHUB_REPO] = repoSlug.trim()
+        }
+    }
+
+    val drawerHeightsFlow: Flow<Map<String, Float>> = context.pulseSessionDataStore.data.map { prefs ->
+        runCatching {
+            val obj = JSONObject(prefs[Keys.HOME_DRAWER_HEIGHTS_JSON] ?: "{}")
+            obj.keys().asSequence().associateWith { obj.getDouble(it).toFloat() }
+        }.getOrDefault(emptyMap())
+    }
+
+    suspend fun setDrawerHeight(key: String, heightDp: Float?) {
+        context.pulseSessionDataStore.edit { prefs ->
+            val obj = runCatching { JSONObject(prefs[Keys.HOME_DRAWER_HEIGHTS_JSON] ?: "{}") }
+                .getOrDefault(JSONObject())
+            if (heightDp == null) obj.remove(key) else obj.put(key, heightDp.toDouble())
+            prefs[Keys.HOME_DRAWER_HEIGHTS_JSON] = obj.toString()
         }
     }
 

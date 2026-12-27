@@ -77,6 +77,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -738,6 +739,7 @@ private fun TimeStepperControl(
 
 @Composable
 fun HomeMusicCard(
+    heightDp: Float? = null,
     mediaState: MediaPlaybackState,
     onTogglePlayPause: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -786,27 +788,21 @@ fun HomeMusicCard(
                     .fillMaxWidth()
                     .then(activeBgModifier)
                     .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onOpenMusicApp)
-                        .testTag("music_open_app_area"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    SpinningRecord(
-                        artwork = mediaState.artworkBitmap,
-                        contentDescription = stringResource(R.string.music_artwork_desc, mediaState.title),
-                        spinning = mediaState.isPlaying,
-                        accent = accent,
-                        modifier = Modifier.size(72.dp)
-                    )
+                val recordSize = (((heightDp ?: 0f) * 0.5f).coerceIn(150f, 300f)).dp
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Column(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onOpenMusicApp)
+                            .testTag("music_open_app_area"),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Row(
@@ -850,25 +846,6 @@ fun HomeMusicCard(
                             }
                         }
 
-                        Text(
-                            text = mediaState.title.ifBlank { stringResource(R.string.music_idle_title) },
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("music_track_title")
-                        )
-
-                        if (mediaState.artist.isNotBlank()) {
-                            Text(
-                                text = mediaState.artist,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("music_track_artist")
-                            )
-                        }
                     }
 
                     Icon(
@@ -898,6 +875,45 @@ fun HomeMusicCard(
                             sectionName = sectionLabel,
                             onToggle = onMinimize,
                             testTag = "minimize_section_music"
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpenMusicApp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    SpinningRecord(
+                        artwork = mediaState.artworkBitmap,
+                        contentDescription = stringResource(R.string.music_artwork_desc, mediaState.title),
+                        spinning = mediaState.isPlaying,
+                        accent = accent,
+                        modifier = Modifier.size(recordSize)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = mediaState.title.ifBlank { stringResource(R.string.music_idle_title) },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.testTag("music_track_title")
+                    )
+                    if (mediaState.artist.isNotBlank()) {
+                        Text(
+                            text = mediaState.artist,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.testTag("music_track_artist")
                         )
                     }
                 }
