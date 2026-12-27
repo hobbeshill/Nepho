@@ -805,7 +805,8 @@ fun HomeSectionsDialog(
     onDismiss: () -> Unit,
     calmPrefs: CalmVisualPrefs = CalmVisualPrefs(),
     onSetCalmPrefs: (CalmVisualPrefs) -> Unit = {},
-    onResetLayout: (() -> Unit)? = null
+    onResetLayout: (() -> Unit)? = null,
+    onRemoveWidget: (Int) -> Unit = {}
 ) {
     val palette = LocalNephoPalette.current
     val orderedSections = sections.normalizedEntries
@@ -844,7 +845,8 @@ fun HomeSectionsDialog(
                             canMoveUp = index > 0,
                             canMoveDown = index < orderedSections.lastIndex,
                             onMoveUp = { onSetSections(sections.moveEntry(entry.key, -1)) },
-                            onMoveDown = { onSetSections(sections.moveEntry(entry.key, 1)) }
+                            onMoveDown = { onSetSections(sections.moveEntry(entry.key, 1)) },
+                            onRemove = { onRemoveWidget(entry.widgetId) }
                         )
                         return@forEachIndexed
                     }
@@ -1029,8 +1031,28 @@ private fun HomeWidgetOrderRow(
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit
+    onMoveDown: () -> Unit,
+    onRemove: () -> Unit
 ) {
+    var confirmRemove by remember { mutableStateOf(false) }
+    if (confirmRemove) {
+        AlertDialog(
+            onDismissRequest = { confirmRemove = false },
+            title = { Text(stringResource(R.string.widget_remove_title, label)) },
+            text = { Text(stringResource(R.string.widget_remove_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRemove = false
+                    onRemove()
+                }) { Text(stringResource(R.string.widget_remove_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemove = false }) {
+                    Text(stringResource(R.string.widget_picker_cancel))
+                }
+            }
+        )
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -1072,6 +1094,19 @@ private fun HomeWidgetOrderRow(
                 contentDescription = stringResource(R.string.home_section_move_down, label),
                 tint = if (canMoveDown) MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        IconButton(
+            onClick = { confirmRemove = true },
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("home_section_remove_$idKey")
+        ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = stringResource(R.string.widget_remove, label),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
             )
         }

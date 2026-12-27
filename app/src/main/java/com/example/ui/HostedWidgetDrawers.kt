@@ -12,6 +12,16 @@ import android.util.SparseIntArray
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,7 +35,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
@@ -51,6 +60,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,40 +114,108 @@ fun rememberWidgetAddFlow(onWidgetAdded: (Int) -> Unit): WidgetAddFlow {
     }
 
     if (pickerVisible) {
+        val pm = context.packageManager
         val providers = remember { HostedWidgets.installedProviders(context) }
+        val appGroups = remember(providers) {
+            providers.groupBy { it.provider.packageName }
+                .map { (pkg, list) ->
+                    val label = runCatching {
+                        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+                    }.getOrDefault(pkg)
+                    Triple(pkg, label, list)
+                }
+                .sortedBy { it.second.lowercase() }
+        }
+        var selectedPackage by rememberSaveable { mutableStateOf<String?>(null) }
+        val selectedGroup = appGroups.firstOrNull { it.first == selectedPackage }
+
+        fun addWidget(info: AppWidgetProviderInfo) {
+            pickerVisible = false
+            selectedPackage = null
+            val id = host.allocateAppWidgetId()
+            pendingId = id
+            if (manager.bindAppWidgetIdIfAllowed(id, info.provider)) {
+                finish(id)
+            } else {
+                bindLauncher.launch(
+                    Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+                )
+            }
+        }
+
         AlertDialog(
-            onDismissRequest = { pickerVisible = false },
-            title = { Text(stringResource(R.string.widget_picker_title)) },
+            onDismissRequest = {
+                pickerVisible = false
+                selectedPackage = null
+            },
+            title = {
+                Text(selectedGroup?.second ?: stringResource(R.string.widget_picker_title))
+            },
             text = {
                 LazyColumn {
-                    items(providers, key = { it.provider.flattenToString() }) { info ->
-                        Text(
-                            text = info.loadLabel(context.packageManager),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    pickerVisible = false
-                                    val id = host.allocateAppWidgetId()
-                                    pendingId = id
-                                    if (manager.bindAppWidgetIdIfAllowed(id, info.provider)) {
-                                        finish(id)
-                                    } else {
-                                        bindLauncher.launch(
-                                            Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
-                                                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                                                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
-                                        )
-                                    }
-                                }
-                                .padding(vertical = 12.dp)
-                        )
+                    if (selectedGroup == null) {
+                        items(appGroups, key = { it.first }) { (pkg, label, list) ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { selectedPackage = pkg }
+                                    .padding(vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = pluralStringResource(R.plurals.widget_picker_count, list.size, list.size),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else {
+                        items(selectedGroup.third, key = { it.provider.flattenToString() }) { info ->
+                            val density = context.resources.displayMetrics.density
+                            val cellsW = ((info.minWidth / density + 30f) / 70f).toInt().coerceAtLeast(1)
+                            val cellsH = ((info.minHeight / density + 30f) / 70f).toInt().coerceAtLeast(1)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { addWidget(info) }
+                                    .padding(vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = info.loadLabel(pm),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "$cellsW × $cellsH",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                WidgetPreviewImage(info = info)
+                            }
+                        }
                     }
                 }
             },
+            dismissButton = if (selectedGroup != null) {
+                {
+                    TextButton(onClick = { selectedPackage = null }) {
+                        Text(stringResource(R.string.widget_picker_back))
+                    }
+                }
+            } else {
+                null
+            },
             confirmButton = {
-                TextButton(onClick = { pickerVisible = false }) {
+                TextButton(onClick = {
+                    pickerVisible = false
+                    selectedPackage = null
+                }) {
                     Text(stringResource(R.string.widget_picker_cancel))
                 }
             }
@@ -145,6 +223,38 @@ fun rememberWidgetAddFlow(onWidgetAdded: (Int) -> Unit): WidgetAddFlow {
     }
 
     return remember { WidgetAddFlow(showPicker = { pickerVisible = true }) }
+}
+
+@Composable
+private fun WidgetPreviewImage(info: AppWidgetProviderInfo) {
+    val context = LocalContext.current
+    val palette = LocalNephoPalette.current
+    val preview by produceState<ImageBitmap?>(initialValue = null, info) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val drawable = info.loadPreviewImage(context, 0) ?: info.loadIcon(context, 0)
+                val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 256
+                val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 256
+                // Cap very large previews to keep the picker light.
+                val scale = minOf(1f, 512f / maxOf(w, h))
+                drawable.toBitmap((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
+                    .asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    val bitmap = preview ?: return
+    Image(
+        bitmap = bitmap,
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = Modifier
+            .padding(top = 8.dp)
+            .fillMaxWidth()
+            .heightIn(max = 140.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.elevatedSurface)
+            .padding(8.dp)
+    )
 }
 
 /** Starts listening for widget updates while the home screen is composed. */
@@ -158,9 +268,9 @@ fun HostedWidgetListeningEffect(active: Boolean) {
     }
 }
 
-fun LazyListScope.hostedWidgetItem(widgetId: Int, onRemove: () -> Unit) {
+fun LazyListScope.hostedWidgetItem(widgetId: Int) {
     item(key = "hosted_widget_$widgetId") {
-        HostedWidgetDrawer(widgetId = widgetId, onRemove = onRemove)
+        HostedWidgetDrawer(widgetId = widgetId)
     }
 }
 
@@ -194,7 +304,7 @@ fun LazyListScope.hostedWidgetAddItem(onAddWidget: () -> Unit) {
 }
 
 @Composable
-private fun HostedWidgetDrawer(widgetId: Int, onRemove: () -> Unit) {
+private fun HostedWidgetDrawer(widgetId: Int) {
     val context = LocalContext.current
     val palette = LocalNephoPalette.current
     val info = remember(widgetId) { HostedWidgets.manager(context).getAppWidgetInfo(widgetId) }
@@ -233,14 +343,6 @@ private fun HostedWidgetDrawer(widgetId: Int, onRemove: () -> Unit) {
                             if (collapsed) R.string.widget_expand else R.string.widget_collapse,
                             title
                         ),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                IconButton(onClick = onRemove) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.widget_remove, title),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
                     )
