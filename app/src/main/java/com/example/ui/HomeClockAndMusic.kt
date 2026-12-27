@@ -1104,7 +1104,7 @@ fun HomeMusicCard(
     }
 }
 
-/** Vinyl record that spins while music plays, with the album art as its centre label. */
+/** Record that spins while music plays; the album art fills the whole disc. */
 @Composable
 private fun SpinningRecord(
     artwork: ImageBitmap?,
@@ -1113,7 +1113,6 @@ private fun SpinningRecord(
     accent: Color,
     modifier: Modifier = Modifier
 ) {
-    val palette = LocalNephoPalette.current
     var angle by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(spinning) {
         if (!spinning) return@LaunchedEffect
@@ -1124,42 +1123,40 @@ private fun SpinningRecord(
             last = now
         }
     }
-    Box(modifier = modifier.graphicsLayer { rotationZ = angle }, contentAlignment = Alignment.Center) {
+    Box(
+        modifier = modifier
+            .graphicsLayer { rotationZ = angle }
+            .clip(CircleShape)
+            .background(Color(0xFF121212)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (artwork != null) {
+            Image(
+                bitmap = artwork,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Filled.Album,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.fillMaxSize(0.5f)
+            )
+        }
         Canvas(Modifier.fillMaxSize()) {
             val r = size.minDimension / 2f
-            drawCircle(Color(0xFF121212), radius = r)
-            for (i in 1..5) {
+            for (i in 1..4) {
                 drawCircle(
-                    Color.White.copy(alpha = 0.07f),
-                    radius = r * (0.52f + i * 0.085f),
+                    Color.Black.copy(alpha = 0.10f),
+                    radius = r * (0.45f + i * 0.12f),
                     style = Stroke(width = 0.8f)
                 )
             }
-            drawCircle(accent.copy(alpha = 0.35f), radius = r, style = Stroke(width = 1.5f))
+            drawCircle(accent.copy(alpha = 0.45f), radius = r - 1f, style = Stroke(width = 2f))
+            drawCircle(Color(0xFF121212), radius = r * 0.06f)
+            drawCircle(Color.White.copy(alpha = 0.25f), radius = r * 0.06f, style = Stroke(width = 1f))
         }
-        Box(
-            modifier = Modifier
-                .fillMaxSize(0.46f)
-                .clip(CircleShape)
-                .background(palette.elevatedSurface),
-            contentAlignment = Alignment.Center
-        ) {
-            if (artwork != null) {
-                Image(
-                    bitmap = artwork,
-                    contentDescription = contentDescription,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Filled.Album,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.fillMaxSize(0.6f)
-                )
-            }
-        }
-        Box(Modifier.fillMaxSize(0.07f).clip(CircleShape).background(Color(0xFF121212)))
     }
 }
