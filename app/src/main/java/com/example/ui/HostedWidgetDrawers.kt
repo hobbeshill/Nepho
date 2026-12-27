@@ -12,6 +12,16 @@ import android.util.SparseIntArray
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -186,6 +196,7 @@ fun rememberWidgetAddFlow(onWidgetAdded: (Int) -> Unit): WidgetAddFlow {
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                WidgetPreviewImage(info = info)
                             }
                         }
                     }
@@ -212,6 +223,38 @@ fun rememberWidgetAddFlow(onWidgetAdded: (Int) -> Unit): WidgetAddFlow {
     }
 
     return remember { WidgetAddFlow(showPicker = { pickerVisible = true }) }
+}
+
+@Composable
+private fun WidgetPreviewImage(info: AppWidgetProviderInfo) {
+    val context = LocalContext.current
+    val palette = LocalNephoPalette.current
+    val preview by produceState<ImageBitmap?>(initialValue = null, info) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val drawable = info.loadPreviewImage(context, 0) ?: info.loadIcon(context, 0)
+                val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 256
+                val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 256
+                // Cap very large previews to keep the picker light.
+                val scale = minOf(1f, 512f / maxOf(w, h))
+                drawable.toBitmap((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
+                    .asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    val bitmap = preview ?: return
+    Image(
+        bitmap = bitmap,
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = Modifier
+            .padding(top = 8.dp)
+            .fillMaxWidth()
+            .heightIn(max = 140.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.elevatedSurface)
+            .padding(8.dp)
+    )
 }
 
 /** Starts listening for widget updates while the home screen is composed. */
