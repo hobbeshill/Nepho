@@ -134,6 +134,10 @@ data class CalmVisualPrefs(
     val backgroundBlue: Float = 0f,
     val customBackgroundEnabled: Boolean = false,
     val drawerOpacity: Float = 1f,
+    val effectRed: Float = 143f / 255f,
+    val effectGreen: Float = 168f / 255f,
+    val effectBlue: Float = 184f / 255f,
+    val customEffectColorEnabled: Boolean = false,
     val artworkColorsEnabled: Boolean = true,
     val musicVisualsEnabled: Boolean = true
 )
@@ -285,6 +289,10 @@ class SessionPreferences(private val context: Context) {
         val CALM_BG_BLUE = floatPreferencesKey("calm_bg_blue")
         val CALM_BG_CUSTOMIZED = booleanPreferencesKey("calm_bg_customized")
         val CALM_DRAWER_OPACITY = floatPreferencesKey("calm_drawer_opacity")
+        val CALM_FX_RED = floatPreferencesKey("calm_fx_red")
+        val CALM_FX_GREEN = floatPreferencesKey("calm_fx_green")
+        val CALM_FX_BLUE = floatPreferencesKey("calm_fx_blue")
+        val CALM_FX_CUSTOMIZED = booleanPreferencesKey("calm_fx_customized")
         val LAST_AUTO_RESTART_AT = longPreferencesKey("listener_last_auto_restart_at")
         val PRIORITY_SHIELD_ENABLED = booleanPreferencesKey("priority_shield_enabled")
         val PRIORITY_CONTACTS_JSON = stringPreferencesKey("priority_contacts_json")
@@ -402,6 +410,10 @@ class SessionPreferences(private val context: Context) {
             backgroundBlue = (prefs[Keys.CALM_BG_BLUE] ?: 0f).coerceIn(0f, 1f),
             customBackgroundEnabled = prefs[Keys.CALM_BG_CUSTOMIZED] ?: false,
             drawerOpacity = (prefs[Keys.CALM_DRAWER_OPACITY] ?: 1f).coerceIn(0.1f, 1f),
+            effectRed = (prefs[Keys.CALM_FX_RED] ?: (143f / 255f)).coerceIn(0f, 1f),
+            effectGreen = (prefs[Keys.CALM_FX_GREEN] ?: (168f / 255f)).coerceIn(0f, 1f),
+            effectBlue = (prefs[Keys.CALM_FX_BLUE] ?: (184f / 255f)).coerceIn(0f, 1f),
+            customEffectColorEnabled = prefs[Keys.CALM_FX_CUSTOMIZED] ?: false,
             artworkColorsEnabled = prefs[Keys.CALM_ARTWORK_COLORS_ENABLED] ?: true,
             musicVisualsEnabled = prefs[Keys.CALM_MUSIC_VISUALS_ENABLED] ?: true
         )
@@ -555,6 +567,10 @@ class SessionPreferences(private val context: Context) {
             prefs[Keys.CALM_BG_BLUE] = calmPrefs.backgroundBlue.coerceIn(0f, 1f)
             prefs[Keys.CALM_BG_CUSTOMIZED] = calmPrefs.customBackgroundEnabled
             prefs[Keys.CALM_DRAWER_OPACITY] = calmPrefs.drawerOpacity.coerceIn(0.1f, 1f)
+            prefs[Keys.CALM_FX_RED] = calmPrefs.effectRed.coerceIn(0f, 1f)
+            prefs[Keys.CALM_FX_GREEN] = calmPrefs.effectGreen.coerceIn(0f, 1f)
+            prefs[Keys.CALM_FX_BLUE] = calmPrefs.effectBlue.coerceIn(0f, 1f)
+            prefs[Keys.CALM_FX_CUSTOMIZED] = calmPrefs.customEffectColorEnabled
             prefs[Keys.CALM_ARTWORK_COLORS_ENABLED] = calmPrefs.artworkColorsEnabled
             prefs[Keys.CALM_MUSIC_VISUALS_ENABLED] = calmPrefs.musicVisualsEnabled
         }

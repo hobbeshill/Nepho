@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -49,6 +50,7 @@ import com.example.data.local.CalmBackdropStyle
 import com.example.data.local.CalmGlowIntensity
 import com.example.data.local.CalmLightingStyle
 import com.example.data.local.CalmVisualPrefs
+import com.example.ui.theme.LocalCalmVisualPrefs
 import com.example.ui.theme.LocalNephoPalette
 import com.example.ui.theme.NephoPalette
 import kotlin.math.PI
@@ -444,12 +446,38 @@ fun ProvideCalmLightingClock(
  * Renders a serene, low-stimulation atmospheric backdrop AND optional drifting starlight bokeh
  * particles behind the home canvas (or settings preview card) synchronized to [LocalCalmLightingPhase].
  */
+/** Applies the user's custom ambient-effect tint (bokeh, starlight, aurora) to [palette]. */
+@androidx.compose.runtime.Composable
+internal fun rememberEffectPalette(palette: NephoPalette): NephoPalette {
+    val prefs = LocalCalmVisualPrefs.current
+    return androidx.compose.runtime.remember(palette, prefs) {
+        if (!prefs.customEffectColorEnabled) {
+            palette
+        } else {
+            val tint = Color(
+                red = prefs.effectRed.coerceIn(0f, 1f),
+                green = prefs.effectGreen.coerceIn(0f, 1f),
+                blue = prefs.effectBlue.coerceIn(0f, 1f)
+            )
+            palette.copy(
+                accent = tint,
+                secondaryAccent = lerp(tint, Color.White, 0.18f),
+                calmBlue = tint,
+                calmBlueBright = Color.White.copy(alpha = 0.3f).compositeOver(tint),
+                calmBlueDeep = Color.Black.copy(alpha = 0.62f).compositeOver(tint)
+            )
+        }
+    }
+}
+
 fun Modifier.ambientCalmBackdrop(
     palette: NephoPalette,
     backdropOverride: CalmBackdropStyle? = null,
     starlightOverride: Boolean? = null
 ): Modifier = composed {
     val phase = LocalCalmLightingPhase.current
+
+    val fxPalette = rememberEffectPalette(palette)
 
     drawBehind {
         if (size.width <= 0f || size.height <= 0f) return@drawBehind
@@ -476,8 +504,8 @@ fun Modifier.ambientCalmBackdrop(
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            palette.calmBlue.copy(alpha = (0.16f * scale * (0.70f + 0.30f * breath)).coerceIn(0f, 0.32f)),
-                            palette.calmBlueDeep.copy(alpha = (0.07f * scale).coerceIn(0f, 0.16f)),
+                            fxPalette.calmBlue.copy(alpha = (0.16f * scale * (0.70f + 0.30f * breath)).coerceIn(0f, 0.32f)),
+                            fxPalette.calmBlueDeep.copy(alpha = (0.07f * scale).coerceIn(0f, 0.16f)),
                             Color.Transparent
                         ),
                         center = primaryCenter,
@@ -487,7 +515,7 @@ fun Modifier.ambientCalmBackdrop(
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            palette.calmBlueBright.copy(alpha = (0.07f * scale * (0.6f + 0.4f * drift)).coerceIn(0f, 0.16f)),
+                            fxPalette.calmBlueBright.copy(alpha = (0.07f * scale * (0.6f + 0.4f * drift)).coerceIn(0f, 0.16f)),
                             Color.Transparent
                         ),
                         center = Offset(size.width * (0.5f + 0.2f * (breath - 0.5f)), size.height * (0.46f + 0.1f * drift)),
@@ -497,8 +525,8 @@ fun Modifier.ambientCalmBackdrop(
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            palette.secondaryAccent.copy(alpha = (0.13f * scale * (0.68f + 0.32f * (1f - breath))).coerceIn(0f, 0.26f)),
-                            palette.accent.copy(alpha = (0.045f * scale).coerceIn(0f, 0.10f)),
+                            fxPalette.secondaryAccent.copy(alpha = (0.13f * scale * (0.68f + 0.32f * (1f - breath))).coerceIn(0f, 0.26f)),
+                            fxPalette.accent.copy(alpha = (0.045f * scale).coerceIn(0f, 0.10f)),
                             Color.Transparent
                         ),
                         center = secondaryCenter,
@@ -513,10 +541,10 @@ fun Modifier.ambientCalmBackdrop(
                 drawRect(
                     brush = Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0.0f to palette.calmBlue.copy(alpha = topAlpha),
+                            0.0f to fxPalette.calmBlue.copy(alpha = topAlpha),
                             0.32f to Color.Transparent,
                             0.70f to Color.Transparent,
-                            1.0f to palette.accent.copy(alpha = bottomAlpha)
+                            1.0f to fxPalette.accent.copy(alpha = bottomAlpha)
                         )
                     )
                 )
@@ -529,8 +557,8 @@ fun Modifier.ambientCalmBackdrop(
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            palette.calmBlueBright.copy(alpha = peakAlpha),
-                            palette.accent.copy(alpha = peakAlpha * 0.45f),
+                            fxPalette.calmBlueBright.copy(alpha = peakAlpha),
+                            fxPalette.accent.copy(alpha = peakAlpha * 0.45f),
                             Color.Transparent
                         ),
                         center = center,
@@ -554,7 +582,7 @@ fun Modifier.ambientCalmBackdrop(
         if (showStarlight) {
             drawStarlightBokehField(
                 phase = phase,
-                palette = palette
+                palette = fxPalette
             )
         }
     }
