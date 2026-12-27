@@ -172,6 +172,7 @@ fun LazyListScope.appDrawerSectionItems(
     onJumpToLetter: (String) -> Unit,
     onLaunchApp: (LauncherAppInfo) -> Unit,
     onTogglePin: (LauncherAppInfo) -> Unit,
+    onSearchWeb: (String) -> Unit = {},
     onSearchFocusChanged: (Boolean) -> Unit = {},
     onMinimize: (() -> Unit)? = null
 ) {
@@ -261,10 +262,21 @@ fun LazyListScope.appDrawerSectionItems(
                     )
                 },
                 leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = stringResource(R.string.drawer_search_hint)
-                    )
+                    IconButton(
+                        onClick = {
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
+                            onSearchWeb(searchQuery)
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("app_drawer_search_google")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = stringResource(R.string.drawer_search_google)
+                        )
+                    }
                 },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
@@ -287,6 +299,7 @@ fun LazyListScope.appDrawerSectionItems(
                     onSearch = {
                         focusManager.clearFocus(force = true)
                         keyboardController?.hide()
+                        onSearchWeb(searchQuery)
                     }
                 ),
                 shape = RoundedCornerShape(14.dp),

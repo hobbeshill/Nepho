@@ -188,7 +188,6 @@ fun NephoApp(
     val preferredMusicApp by viewModel.preferredMusicApp.collectAsStateWithLifecycle()
     val homeSections by viewModel.homeSections.collectAsStateWithLifecycle()
     val hostedWidgetIds by viewModel.hostedWidgetIds.collectAsStateWithLifecycle()
-    val widgetAddFlow = rememberWidgetAddFlow(onWidgetAdded = viewModel::addHostedWidget)
     HostedWidgetListeningEffect(active = hostedWidgetIds.isNotEmpty())
     val calmVisualPrefs by viewModel.calmVisualPrefs.collectAsStateWithLifecycle()
     val priorityShieldPrefs by viewModel.priorityShieldPrefs.collectAsStateWithLifecycle()
@@ -980,6 +979,7 @@ fun NephoApp(
                             onJumpToLetter = jumpToDrawerLetter,
                             onLaunchApp = viewModel::launchInstalledApp,
                             onTogglePin = viewModel::togglePinnedShortcut,
+                            onSearchWeb = viewModel::searchGoogle,
                             onSearchFocusChanged = { focused ->
                                 isAppSearchFocused = focused
                                 if (focused) scrollAppSearchToTop()
@@ -1020,6 +1020,7 @@ fun NephoApp(
                 pinnedPackages = pinnedPackageSet,
                 onLaunchApp = viewModel::launchInstalledApp,
                 onTogglePin = viewModel::togglePinnedShortcut,
+                onSearchWeb = viewModel::searchGoogle,
                 onDismiss = { showAlphabeticalAppDrawer = false }
             )
         }
@@ -1361,7 +1362,6 @@ fun NephoApp(
                                 visibleLeftSections.forEach { entry ->
                                     emitHomeEntry(entry)
                                 }
-                                if (homeSections.showAddWidget) hostedWidgetAddItem(onAddWidget = widgetAddFlow.showPicker)
                                 if (showHomeCanvasQuote && !homeSections.showInbox) {
                                     item(key = "home_soothing_quote_left") {
                                         SoothingQuotesCard(
@@ -1440,7 +1440,6 @@ fun NephoApp(
                                     emitHomeEntry(entry)
                                 }
 
-                            if (homeSections.showAddWidget) hostedWidgetAddItem(onAddWidget = widgetAddFlow.showPicker)
 
                             if (showHomeCanvasQuote) {
                                 item(key = "home_soothing_quote_portrait") {

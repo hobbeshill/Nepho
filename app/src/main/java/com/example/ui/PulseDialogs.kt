@@ -894,13 +894,6 @@ fun HomeSectionsDialog(
                 )
 
                 HomeSectionToggleRow(
-                    label = stringResource(R.string.home_section_add_widget),
-                    checked = sections.showAddWidget,
-                    testTag = "home_section_toggle_add_widget",
-                    onCheckedChange = { onSetSections(sections.copy(showAddWidget = it)) }
-                )
-
-                HomeSectionToggleRow(
                     label = stringResource(R.string.home_section_dock),
                     checked = sections.showShortcutDock,
                     testTag = "home_section_toggle_dock",
@@ -1048,7 +1041,7 @@ private fun HomeWidgetOrderRow(
             },
             dismissButton = {
                 TextButton(onClick = { confirmRemove = false }) {
-                    Text(stringResource(R.string.widget_picker_cancel))
+                    Text(stringResource(R.string.widget_remove_cancel))
                 }
             }
         )
