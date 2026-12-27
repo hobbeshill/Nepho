@@ -8,7 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -166,13 +166,12 @@ fun Modifier.calmTouchRippleOverlay(
                 }
             }
         }
-        .drawWithContent {
-            drawContent()
-            if (!enabled) return@drawWithContent
-            if (size.width <= 0f || size.height <= 0f) return@drawWithContent
+        .drawBehind {
+            if (!enabled) return@drawBehind
+            if (size.width <= 0f || size.height <= 0f) return@drawBehind
 
             val activeRipples = controller.ripples
-            if (activeRipples.isEmpty()) return@drawWithContent
+            if (activeRipples.isEmpty()) return@drawBehind
 
             val now = phase.elapsedSeconds
             val scale = phase.glowScale.coerceIn(0.5f, 1.6f)
