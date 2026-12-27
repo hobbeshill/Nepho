@@ -399,7 +399,8 @@ fun NephoApp(
             onDismiss = { showHomeSectionsDialog = false },
             calmPrefs = calmVisualPrefs,
             onSetCalmPrefs = viewModel::setCalmVisualPrefs,
-            onResetLayout = viewModel::resetHomeLayout
+            onResetLayout = viewModel::resetHomeLayout,
+            onRemoveWidget = viewModel::removeHostedWidget
         )
     }
 
@@ -993,10 +994,7 @@ fun NephoApp(
         fun LazyListScope.emitHomeEntry(entry: HomeEntry) {
             when (entry) {
                 is HomeEntry.Section -> emitHomeSection(entry.id)
-                is HomeEntry.Widget -> hostedWidgetItem(
-                    widgetId = entry.widgetId,
-                    onRemove = { viewModel.removeHostedWidget(entry.widgetId) }
-                )
+                is HomeEntry.Widget -> hostedWidgetItem(widgetId = entry.widgetId)
             }
         }
 
