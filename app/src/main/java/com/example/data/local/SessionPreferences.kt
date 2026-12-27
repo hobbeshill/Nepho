@@ -143,6 +143,7 @@ data class HomeSectionPrefs(
     val showQuotes: Boolean = true,
     val showAppDrawer: Boolean = true,
     val showShortcutDock: Boolean = true,
+    val showAddWidget: Boolean = true,
     val sectionOrder: List<HomeSectionId> = HomeSectionId.DEFAULT_ORDER,
     val minimizedSections: Set<HomeSectionId> = emptySet(),
     /** Saved order of sections and widget drawers as [HomeEntry.key] values. */
@@ -255,6 +256,7 @@ class SessionPreferences(private val context: Context) {
         val HOME_SHOW_INBOX = booleanPreferencesKey("home_show_inbox")
         val HOME_SHOW_QUOTES = booleanPreferencesKey("home_show_quotes")
         val HOME_SHOW_APP_DRAWER = booleanPreferencesKey("home_show_app_drawer")
+        val HOME_SHOW_ADD_WIDGET = booleanPreferencesKey("home_show_add_widget")
         val HOME_SHOW_SHORTCUT_DOCK = booleanPreferencesKey("home_show_shortcut_dock")
         val HOSTED_WIDGET_IDS_JSON = stringPreferencesKey("hosted_widget_ids_json")
         val HOME_SECTION_ORDER_JSON = stringPreferencesKey("home_section_order_json")
@@ -364,6 +366,7 @@ class SessionPreferences(private val context: Context) {
             showQuotes = prefs[Keys.HOME_SHOW_QUOTES] ?: true,
             showAppDrawer = prefs[Keys.HOME_SHOW_APP_DRAWER] ?: true,
             showShortcutDock = prefs[Keys.HOME_SHOW_SHORTCUT_DOCK] ?: true,
+            showAddWidget = prefs[Keys.HOME_SHOW_ADD_WIDGET] ?: true,
             sectionOrder = HomeSectionId.normalizeOrder(decodedOrder),
             minimizedSections = decodedMinimized,
             entryOrder = rawOrder,
@@ -514,6 +517,7 @@ class SessionPreferences(private val context: Context) {
             prefs[Keys.HOME_SHOW_QUOTES] = sections.showQuotes
             prefs[Keys.HOME_SHOW_APP_DRAWER] = sections.showAppDrawer
             prefs[Keys.HOME_SHOW_SHORTCUT_DOCK] = sections.showShortcutDock
+            prefs[Keys.HOME_SHOW_ADD_WIDGET] = sections.showAddWidget
             prefs[Keys.HOME_SECTION_ORDER_JSON] = encodeStringList(normalizedKeys)
             prefs[Keys.HOME_MINIMIZED_SECTIONS_JSON] = encodeStringSet(sections.minimizedSections.map { it.name }.toSet())
         }

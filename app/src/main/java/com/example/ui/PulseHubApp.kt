@@ -1363,7 +1363,7 @@ fun NephoApp(
                                 visibleLeftSections.forEach { entry ->
                                     emitHomeEntry(entry)
                                 }
-                                hostedWidgetAddItem(onAddWidget = widgetAddFlow.showPicker)
+                                if (homeSections.showAddWidget) hostedWidgetAddItem(onAddWidget = widgetAddFlow.showPicker)
                                 if (showHomeCanvasQuote && !homeSections.showInbox) {
                                     item(key = "home_soothing_quote_left") {
                                         SoothingQuotesCard(
@@ -1442,7 +1442,7 @@ fun NephoApp(
                                     emitHomeEntry(entry)
                                 }
 
-                            hostedWidgetAddItem(onAddWidget = widgetAddFlow.showPicker)
+                            if (homeSections.showAddWidget) hostedWidgetAddItem(onAddWidget = widgetAddFlow.showPicker)
 
                             if (showHomeCanvasQuote) {
                                 item(key = "home_soothing_quote_portrait") {

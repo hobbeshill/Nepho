@@ -532,6 +532,7 @@
     <string name="card_reply_cue">Reply</string>
     <string name="reply_fallback_opened_toast">Opened %1$s to complete your reply</string>
     <string name="reply_failed_toast">Unable to send reply right now. Open %1$s to reply.</string>
+    <string name="home_section_add_widget">Add widget drawer</string>
     <string name="widget_picker_title">Add widget drawer</string>
     <string name="widget_picker_cancel">Cancel</string>
     <string name="widget_add_drawer">Add widget drawer</string>
