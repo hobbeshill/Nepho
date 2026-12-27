@@ -11,7 +11,6 @@ import android.os.Build
 import android.util.SparseIntArray
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,6 +29,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -169,11 +169,11 @@ fun LazyListScope.hostedWidgetAddItem(onAddWidget: () -> Unit) {
         val palette = LocalNephoPalette.current
         Surface(
             color = palette.surface,
-            shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(1.dp, palette.border),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(16.dp))
+                .calmingLitBorder(accentColor = palette.accent, cornerRadius = 16.dp, strokeWidth = 1.1.dp)
                 .clickable(onClick = onAddWidget)
                 .testTag("home_add_widget")
         ) {
@@ -203,10 +203,11 @@ private fun HostedWidgetDrawer(widgetId: Int, onRemove: () -> Unit) {
 
     Surface(
         color = palette.surface,
-        shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, palette.border),
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .calmingLitBorder(accentColor = palette.accent, cornerRadius = 16.dp, strokeWidth = 1.1.dp)
             .testTag("hosted_widget_$widgetId")
     ) {
         Column {
@@ -267,12 +268,13 @@ private fun HostedWidgetView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val colorScheme = MaterialTheme.colorScheme
     val heightDp = (info.minHeight / context.resources.displayMetrics.density).coerceAtLeast(56f)
     AndroidView(
         modifier = modifier.height(heightDp.dp),
         factory = { ctx -> HostedWidgets.host(ctx).createView(ctx, widgetId, info) },
         update = { view ->
-            if (Build.VERSION.SDK_INT >= 34) applyPaletteColors(view, palette)
+            if (Build.VERSION.SDK_INT >= 34) applyPaletteColors(view, palette, colorScheme)
             val density = view.resources.displayMetrics.density
             val w = (view.width / density).toInt().coerceAtLeast(info.minWidth.coerceAtLeast(1))
             val h = (view.height / density).toInt().coerceAtLeast(heightDp.toInt())
@@ -286,7 +288,7 @@ private fun HostedWidgetView(
  * pick up the Nepho theme (including calm mode and custom/artwork accents).
  */
 @androidx.annotation.RequiresApi(34)
-private fun applyPaletteColors(view: AppWidgetHostView, palette: NephoPalette) {
+private fun applyPaletteColors(view: AppWidgetHostView, palette: NephoPalette, scheme: ColorScheme) {
     val tones = intArrayOf(0, 10, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000)
     val mapping = SparseIntArray()
     fun ramp(name: String, base: Color, dark: Boolean) {
@@ -310,5 +312,47 @@ private fun applyPaletteColors(view: AppWidgetHostView, palette: NephoPalette) {
     ramp("accent3", palette.amber, dark = false)
     ramp("neutral1", palette.surface, dark = true)
     ramp("neutral2", palette.elevatedSurface, dark = true)
+    // Material-role colors read by newer dynamic-color widgets. Nepho is always dark, so both
+    // the light and dark variants resolve to the same Nepho colors.
+    val roles = mapOf(
+        "primary" to scheme.primary,
+        "on_primary" to scheme.onPrimary,
+        "primary_container" to scheme.primaryContainer,
+        "on_primary_container" to scheme.onPrimaryContainer,
+        "secondary" to scheme.secondary,
+        "on_secondary" to scheme.onSecondary,
+        "secondary_container" to scheme.secondaryContainer,
+        "on_secondary_container" to scheme.onSecondaryContainer,
+        "tertiary" to scheme.tertiary,
+        "on_tertiary" to scheme.onTertiary,
+        "tertiary_container" to scheme.tertiaryContainer,
+        "on_tertiary_container" to scheme.onTertiaryContainer,
+        "background" to scheme.surface,
+        "on_background" to scheme.onSurface,
+        "surface" to scheme.surface,
+        "on_surface" to scheme.onSurface,
+        "surface_variant" to scheme.surfaceVariant,
+        "on_surface_variant" to scheme.onSurfaceVariant,
+        "surface_container" to scheme.surfaceContainer,
+        "surface_container_low" to scheme.surfaceContainerLow,
+        "surface_container_high" to scheme.surfaceContainerHigh,
+        "surface_container_lowest" to scheme.surfaceContainerLow,
+        "surface_container_highest" to scheme.surfaceContainerHigh,
+        "surface_bright" to scheme.surfaceContainerHigh,
+        "surface_dim" to scheme.surface,
+        "outline" to scheme.outline,
+        "outline_variant" to scheme.outlineVariant,
+        "error" to scheme.error,
+        "on_error" to scheme.onError,
+        "error_container" to scheme.errorContainer,
+        "on_error_container" to scheme.onErrorContainer
+    )
+    roles.forEach { (role, color) ->
+        listOf("light", "dark").forEach { mode ->
+            val id = android.content.res.Resources.getSystem()
+                .getIdentifier("system_${role}_$mode", "color", "android")
+            if (id != 0) mapping.put(id, color.toArgb())
+        }
+    }
     view.setColorResources(mapping)
 }
