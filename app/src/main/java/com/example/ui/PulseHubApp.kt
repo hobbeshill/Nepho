@@ -188,6 +188,7 @@ fun NephoApp(
     val preferredMusicApp by viewModel.preferredMusicApp.collectAsStateWithLifecycle()
     val homeSections by viewModel.homeSections.collectAsStateWithLifecycle()
     val hostedWidgetIds by viewModel.hostedWidgetIds.collectAsStateWithLifecycle()
+    val drawerHeights by viewModel.drawerHeights.collectAsStateWithLifecycle()
     HostedWidgetListeningEffect(active = hostedWidgetIds.isNotEmpty())
     val calmVisualPrefs by viewModel.calmVisualPrefs.collectAsStateWithLifecycle()
     val priorityShieldPrefs by viewModel.priorityShieldPrefs.collectAsStateWithLifecycle()
@@ -673,7 +674,12 @@ fun NephoApp(
                 HomeSectionId.CLOCK -> {
                     item(key = "home_clock_slot") {
                         val animMs = LocalCalmLightingPhase.current.transitionDurationMs
-                        Box(modifier = Modifier.animateItem()) {
+                        ResizableDrawer(
+                            heightDp = drawerHeights["CLOCK"],
+                            onHeightChange = { viewModel.setDrawerHeight("CLOCK", it) },
+                            enabled = !isMinimized,
+                            modifier = Modifier.animateItem()
+                        ) { drawerHeightDp ->
                             AnimatedContent(
                                 targetState = isMinimized,
                                 transitionSpec = {
@@ -704,7 +710,12 @@ fun NephoApp(
                 HomeSectionId.MUSIC -> {
                     item(key = "home_music_slot") {
                         val animMs = LocalCalmLightingPhase.current.transitionDurationMs
-                        Box(modifier = Modifier.animateItem()) {
+                        ResizableDrawer(
+                            heightDp = drawerHeights["MUSIC"],
+                            onHeightChange = { viewModel.setDrawerHeight("MUSIC", it) },
+                            enabled = !isMinimized,
+                            modifier = Modifier.animateItem()
+                        ) { drawerHeightDp ->
                             AnimatedContent(
                                 targetState = isMinimized,
                                 transitionSpec = {
@@ -721,6 +732,7 @@ fun NephoApp(
                                     )
                                 } else {
                                     HomeMusicCard(
+                                        heightDp = drawerHeightDp,
                                         mediaState = mediaPlaybackState,
                                         onTogglePlayPause = viewModel::mediaTogglePlayPause,
                                         onSkipPrevious = viewModel::mediaSkipPrevious,
@@ -740,7 +752,12 @@ fun NephoApp(
                 HomeSectionId.CALENDAR -> {
                     item(key = "home_calendar_slot") {
                         val animMs = LocalCalmLightingPhase.current.transitionDurationMs
-                        Box(modifier = Modifier.animateItem()) {
+                        ResizableDrawer(
+                            heightDp = drawerHeights["CALENDAR"],
+                            onHeightChange = { viewModel.setDrawerHeight("CALENDAR", it) },
+                            enabled = !isMinimized,
+                            modifier = Modifier.animateItem()
+                        ) { drawerHeightDp ->
                             AnimatedContent(
                                 targetState = isMinimized,
                                 transitionSpec = {
@@ -772,7 +789,12 @@ fun NephoApp(
                 HomeSectionId.TASKS -> {
                     item(key = "home_tasks_slot") {
                         val animMs = LocalCalmLightingPhase.current.transitionDurationMs
-                        Box(modifier = Modifier.animateItem()) {
+                        ResizableDrawer(
+                            heightDp = drawerHeights["TASKS"],
+                            onHeightChange = { viewModel.setDrawerHeight("TASKS", it) },
+                            enabled = !isMinimized,
+                            modifier = Modifier.animateItem()
+                        ) { drawerHeightDp ->
                             AnimatedContent(
                                 targetState = isMinimized,
                                 transitionSpec = {

@@ -134,6 +134,14 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         repository.sessionPreferences.homeSectionsFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeSectionPrefs())
 
+    val drawerHeights: StateFlow<Map<String, Float>> =
+        repository.sessionPreferences.drawerHeightsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    fun setDrawerHeight(key: String, heightDp: Float?) {
+        viewModelScope.launch { repository.sessionPreferences.setDrawerHeight(key, heightDp) }
+    }
+
     val hostedWidgetIds: StateFlow<List<Int>> =
         repository.sessionPreferences.hostedWidgetIdsFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
