@@ -2056,9 +2056,7 @@ private fun computeInboxItemCount(
         }
         PulseTab.QUIET -> {
             var count = 1 // quiet_inbox_bar
-            if (quietNotifications.isEmpty()) {
-                count += 1 // quiet_inbox_empty
-            } else {
+            if (quietNotifications.isNotEmpty()) {
                 val groups = quietNotifications.groupBy { it.packageName }
                 groups.forEach { (pkg, items) ->
                     count += 1 // quiet_app_group header

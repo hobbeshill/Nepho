@@ -495,11 +495,8 @@
     <string name="tab_priority">Priority</string>
     <string name="tab_quiet">Quiet</string>
     <string name="quiet_inbox_title">Quiet Inbox</string>
-    <string name="quiet_inbox_subtitle">Non-priority messages — check at your own pace</string>
-    <string name="quiet_inbox_check_action">Check</string>
+    <string name="quiet_inbox_check_action">Check messages</string>
     <string name="quiet_inbox_checking">Checking…</string>
-    <string name="quiet_inbox_empty_title">Your quiet space</string>
-    <string name="quiet_inbox_empty_body">Non-priority messages stay completely separate here with no alerts or nudges. Pull down or tap Check whenever you want to look.</string>
 
     <!-- Collapsible Tasks Drawer & Priority Inbox Waiting Cue -->
     <string name="home_section_tasks">Tasks</string>
