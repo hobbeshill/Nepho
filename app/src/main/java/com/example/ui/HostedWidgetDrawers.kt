@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -373,7 +372,8 @@ private fun HostedWidgetView(
     val colorScheme = MaterialTheme.colorScheme
     val heightDp = (info.minHeight / context.resources.displayMetrics.density).coerceAtLeast(56f)
     AndroidView(
-        modifier = modifier.height(heightDp.dp),
+        // Wrap the widget's own content (never clip it); minHeight only guards collapsed list-style widgets.
+        modifier = modifier.heightIn(min = heightDp.dp),
         factory = { ctx -> HostedWidgets.host(ctx).createView(ctx, widgetId, info) },
         update = { view ->
             if (Build.VERSION.SDK_INT >= 34) applyPaletteColors(view, palette, colorScheme)
