@@ -23,6 +23,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -194,6 +195,61 @@ fun CalmAtmosphereSettingsSection(
                 onValueChange = {
                     onSetCalmPrefs(calmPrefs.copy(accentBlue = it, customAccentEnabled = true))
                 }
+            )
+        }
+
+        CalmSelectorGroup(title = stringResource(R.string.calm_background_title)) {
+            CalmColorSlider(
+                labelRes = R.string.calm_color_red,
+                value = calmPrefs.backgroundRed,
+                testTag = "calm_bg_red_slider",
+                onValueChange = {
+                    onSetCalmPrefs(calmPrefs.copy(backgroundRed = it, customBackgroundEnabled = true))
+                }
+            )
+            CalmColorSlider(
+                labelRes = R.string.calm_color_green,
+                value = calmPrefs.backgroundGreen,
+                testTag = "calm_bg_green_slider",
+                onValueChange = {
+                    onSetCalmPrefs(calmPrefs.copy(backgroundGreen = it, customBackgroundEnabled = true))
+                }
+            )
+            CalmColorSlider(
+                labelRes = R.string.calm_color_blue,
+                value = calmPrefs.backgroundBlue,
+                testTag = "calm_bg_blue_slider",
+                onValueChange = {
+                    onSetCalmPrefs(calmPrefs.copy(backgroundBlue = it, customBackgroundEnabled = true))
+                }
+            )
+            if (calmPrefs.customBackgroundEnabled) {
+                TextButton(
+                    onClick = {
+                        onSetCalmPrefs(
+                            calmPrefs.copy(
+                                backgroundRed = 0f,
+                                backgroundGreen = 0f,
+                                backgroundBlue = 0f,
+                                customBackgroundEnabled = false
+                            )
+                        )
+                    },
+                    modifier = Modifier.testTag("calm_bg_reset_button")
+                ) {
+                    Text(stringResource(R.string.calm_background_reset))
+                }
+            }
+            val opacityPercent = (calmPrefs.drawerOpacity.coerceIn(0.1f, 1f) * 100).roundToInt()
+            val opacityLabel = stringResource(R.string.calm_drawer_opacity, opacityPercent)
+            Text(text = opacityLabel, style = MaterialTheme.typography.labelMedium)
+            Slider(
+                value = calmPrefs.drawerOpacity.coerceIn(0.1f, 1f),
+                onValueChange = { onSetCalmPrefs(calmPrefs.copy(drawerOpacity = it)) },
+                valueRange = 0.1f..1f,
+                modifier = Modifier
+                    .semantics { contentDescription = opacityLabel }
+                    .testTag("calm_drawer_opacity_slider")
             )
         }
 

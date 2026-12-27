@@ -385,6 +385,9 @@
     <string name="calm_preview_title">Live Calm Atmosphere</string>
     <string name="calm_preview_subtitle">Synchronized border glow &amp; ambient motion</string>
     <string name="calm_color_title">Accent &amp; ambient color</string>
+    <string name="calm_background_title">Background &amp; drawers</string>
+    <string name="calm_background_reset">Reset background color</string>
+    <string name="calm_drawer_opacity">Drawer opacity: %1$d%%</string>
     <string name="calm_color_red">Red: %1$d</string>
     <string name="calm_color_green">Green: %1$d</string>
     <string name="calm_color_blue">Blue: %1$d</string>

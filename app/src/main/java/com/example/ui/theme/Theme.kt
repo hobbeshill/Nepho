@@ -167,7 +167,17 @@ fun NephoTheme(
     }
     val baseColorScheme = if (calmPrefs.calmPaletteEnabled) CalmDarkColorScheme else PulseDarkColorScheme
     val accentContainer = accent.copy(alpha = 0.18f).compositeOver(basePalette.surface)
-    val palette = if (calmPrefs.customAccentEnabled || artworkColors != null) {
+    val customBackground = if (calmPrefs.customBackgroundEnabled) {
+        Color(
+            red = calmPrefs.backgroundRed.coerceIn(0f, 1f),
+            green = calmPrefs.backgroundGreen.coerceIn(0f, 1f),
+            blue = calmPrefs.backgroundBlue.coerceIn(0f, 1f)
+        )
+    } else {
+        null
+    }
+    val drawerOpacity = calmPrefs.drawerOpacity.coerceIn(0.1f, 1f)
+    val tintedPalette = if (calmPrefs.customAccentEnabled || artworkColors != null) {
         basePalette.copy(
             accent = accent,
             secondaryAccent = artworkColors?.secondary ?: basePalette.secondaryAccent,
@@ -182,6 +192,10 @@ fun NephoTheme(
     } else {
         basePalette
     }
+    val palette = tintedPalette.copy(
+        background = customBackground ?: tintedPalette.background,
+        surface = tintedPalette.surface.copy(alpha = tintedPalette.surface.alpha * drawerOpacity)
+    )
     val colorScheme = if (calmPrefs.customAccentEnabled || artworkColors != null) {
         baseColorScheme.copy(
             secondary = palette.secondaryAccent,
@@ -195,13 +209,22 @@ fun NephoTheme(
         baseColorScheme
     }
 
+    val finalColorScheme = if (customBackground != null) {
+        colorScheme.copy(
+            background = customBackground,
+            onBackground = if (customBackground.luminance() > 0.5f) ObsidianBackground else Color.White
+        )
+    } else {
+        colorScheme
+    }
+
     CompositionLocalProvider(
         LocalCalmVisualPrefs provides calmPrefs,
         LocalNephoPalette provides palette
     ) {
         com.example.ui.ProvideCalmLightingClock(calmPrefs = calmPrefs) {
             MaterialTheme(
-                colorScheme = colorScheme,
+                colorScheme = finalColorScheme,
                 typography = PulseTypography,
                 content = content
             )
