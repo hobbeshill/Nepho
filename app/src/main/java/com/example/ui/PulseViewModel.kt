@@ -138,10 +138,6 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         repository.sessionPreferences.hostedWidgetIdsFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun addHostedWidget(id: Int) {
-        viewModelScope.launch { repository.sessionPreferences.addHostedWidgetId(id) }
-    }
-
     fun removeHostedWidget(id: Int) {
         viewModelScope.launch {
             HostedWidgets.host(getApplication()).deleteAppWidgetId(id)
@@ -1063,6 +1059,12 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             Log.w(TAG, "Unable to open URL $url", e)
             emitSnackbar(ctx.getString(R.string.updates_browser_unavailable))
         }
+    }
+
+    fun searchGoogle(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        openExternalUrl("https://www.google.com/search?q=" + Uri.encode(trimmed))
     }
 
     fun copyToClipboard(label: String, text: String, confirmationMessage: String) {
