@@ -912,24 +912,6 @@ fun HomeSectionsDialog(
                 )
 
                 CalmToggleRow(
-                    title = stringResource(R.string.calm_palette_label),
-                    description = stringResource(R.string.calm_palette_desc),
-                    checked = calmPrefs.calmPaletteEnabled,
-                    testTag = "calm_toggle_palette",
-                    onCheckedChange = {
-                        onSetCalmPrefs(calmPrefs.copy(calmPaletteEnabled = it))
-                    }
-                )
-                CalmToggleRow(
-                    title = stringResource(R.string.calm_monochrome_label),
-                    description = stringResource(R.string.calm_monochrome_desc),
-                    checked = calmPrefs.monochromeIcons,
-                    testTag = "calm_toggle_monochrome",
-                    onCheckedChange = {
-                        onSetCalmPrefs(calmPrefs.copy(monochromeIcons = it))
-                    }
-                )
-                CalmToggleRow(
                     title = stringResource(R.string.calm_hide_counts_label),
                     description = stringResource(R.string.calm_hide_counts_desc),
                     checked = calmPrefs.hideUnreadCounts,
@@ -937,11 +919,6 @@ fun HomeSectionsDialog(
                     onCheckedChange = {
                         onSetCalmPrefs(calmPrefs.copy(hideUnreadCounts = it))
                     }
-                )
-
-                CalmAtmosphereSettingsSection(
-                    calmPrefs = calmPrefs,
-                    onSetCalmPrefs = onSetCalmPrefs
                 )
             }
         },

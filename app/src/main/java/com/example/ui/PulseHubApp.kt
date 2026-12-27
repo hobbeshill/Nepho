@@ -1325,8 +1325,6 @@ fun NephoApp(
                     )
                     .testTag("home_gesture_surface")
             ) {
-                // Faint brand watermark behind all home content
-                NephoLogoWatermark(modifier = Modifier.align(Alignment.Center))
 
                 val isFeedEmpty = metrics.totalInWindow == 0
                 val inboxShowingEmptyQuote = homeSections.showInbox &&
