@@ -69,6 +69,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1101,6 +1103,51 @@ fun HomeMusicCard(
                 }
             }
         }
+    }
+}
+
+/** Angle (degrees) that turns the opposite way, and slower, than the small record. */
+@Composable
+fun rememberCounterSpinAngle(spinning: Boolean): androidx.compose.runtime.State<Float> {
+    val angle = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(spinning) {
+        if (!spinning) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            angle.floatValue = (angle.floatValue - (now - last) / 1_000_000_000f * 12f) % 360f
+            last = now
+        }
+    }
+    return angle
+}
+
+/**
+ * Draws grayscale album art zoomed so the rotating square always covers the whole screen,
+ * dimmed so the drawers stay readable.
+ */
+fun Modifier.albumArtBackdrop(
+    artwork: ImageBitmap?,
+    angle: androidx.compose.runtime.State<Float>
+): Modifier = if (artwork == null) this else drawBehind {
+    val side = kotlin.math.sqrt(size.width * size.width + size.height * size.height)
+    val srcSide = minOf(artwork.width, artwork.height)
+    rotate(degrees = angle.value, pivot = center) {
+        drawImage(
+            image = artwork,
+            srcOffset = androidx.compose.ui.unit.IntOffset(
+                (artwork.width - srcSide) / 2,
+                (artwork.height - srcSide) / 2
+            ),
+            srcSize = androidx.compose.ui.unit.IntSize(srcSide, srcSide),
+            dstOffset = androidx.compose.ui.unit.IntOffset(
+                (center.x - side / 2f).toInt(),
+                (center.y - side / 2f).toInt()
+            ),
+            dstSize = androidx.compose.ui.unit.IntSize(side.toInt() + 1, side.toInt() + 1),
+            alpha = 0.4f,
+            colorFilter = com.example.ui.theme.MonochromeIconColorFilter
+        )
     }
 }
 

@@ -1302,6 +1302,9 @@ fun NephoApp(
             }
         ) { innerPadding ->
             val lightingPhase = LocalCalmLightingPhase.current
+            val backdropAngle = rememberCounterSpinAngle(
+                mediaPlaybackState.isActive && mediaPlaybackState.isPlaying
+            )
             val touchRippleController = rememberCalmTouchRippleController()
             LaunchedEffect(isPullingMessages) {
                 if (isPullingMessages) {
@@ -1312,6 +1315,10 @@ fun NephoApp(
                 modifier = Modifier
                     .fillMaxSize()
                     .ambientCalmBackdrop(palette = palette)
+                    .albumArtBackdrop(
+                        artwork = mediaPlaybackState.artworkBitmap.takeIf { mediaPlaybackState.isActive },
+                        angle = backdropAngle
+                    )
                     .calmTouchRippleOverlay(
                         controller = touchRippleController,
                         palette = palette
