@@ -1,6 +1,12 @@
 package com.example.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import com.example.ui.theme.LocalNephoPalette
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -72,9 +78,15 @@ fun WebSuggestionsBlock(
         suggestions = fetchGoogleSuggestions(query)
     }
     if (suggestions.isEmpty()) return
+    val palette = LocalNephoPalette.current
+    val shape = RoundedCornerShape(14.dp)
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .clip(shape)
+            .background(Color.Black)
+            .border(1.dp, palette.border, shape)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
             .testTag("web_suggestions"),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
