@@ -371,6 +371,18 @@ fun AlphabeticalAppDrawerSheet(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (isSearching) {
+                        item(key = "sheet_drawer_web_suggestions") {
+                            WebSuggestionsBlock(
+                                query = searchQuery,
+                                onPick = {
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
+                                    onSearchWeb(it)
+                                }
+                            )
+                        }
+                    }
                     if (groupedApps.isEmpty()) {
                         item(key = "sheet_drawer_empty") {
                             val emptyShape = RoundedCornerShape(16.dp)

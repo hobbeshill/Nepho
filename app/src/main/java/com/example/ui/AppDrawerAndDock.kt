@@ -359,6 +359,12 @@ fun LazyListScope.appDrawerSectionItems(
 
     val isSearching = searchQuery.isNotBlank()
 
+    if (isSearching) {
+        item(key = "app_drawer_web_suggestions") {
+            WebSuggestionsBlock(query = searchQuery, onPick = onSearchWeb)
+        }
+    }
+
     if (groupedApps.isEmpty()) {
         item(key = "app_drawer_empty") {
             val palette = LocalNephoPalette.current
