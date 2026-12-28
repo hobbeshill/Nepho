@@ -444,6 +444,10 @@
     <string name="priority_bar_manage_action">Priority</string>
     <string name="priority_pull_revealed_toast">Checked Quiet inbox — %1$d shown</string>
     <string name="priority_pull_none_toast">Quiet inbox is up to date</string>
+    <string name="priority_thread_mark_sender">Make sender priority</string>
+    <string name="priority_thread_unmark_sender">Remove sender priority</string>
+    <string name="priority_thread_mark_app">Make app priority</string>
+    <string name="priority_thread_unmark_app">Remove app priority</string>
     <string name="priority_added_toast">Marked %1$s as Priority (%2$s)</string>
     <string name="priority_removed_toast">Removed %1$s from Priority</string>
     <string name="priority_held_capture_toast">Saved quietly in Quiet tab</string>
