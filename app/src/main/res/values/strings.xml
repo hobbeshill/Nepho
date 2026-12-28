@@ -356,6 +356,8 @@
     <string name="gesture_action_screen_off">Turn screen off</string>
     <string name="gesture_action_google_search">Google search</string>
     <string name="gesture_action_app_drawer">Open app drawer</string>
+    <string name="gesture_action_launch_app">Open an app…</string>
+    <string name="gesture_pick_app_title">Choose an app</string>
     <string name="gesture_action_check_messages">Check messages</string>
     <string name="calm_hide_counts_desc">Replace unread and badge numbers with subtle dots</string>
     <string name="calm_inbox_new_activity">New activity</string>

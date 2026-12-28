@@ -249,8 +249,10 @@ fun NephoApp(
         showAlphabeticalAppDrawer = true
     }
 
-    val gestureHandler: (com.example.data.GestureAction) -> (() -> Unit)? = { action ->
-        when (action) {
+    val gestureHandler: (com.example.data.HomeGesture) -> (() -> Unit)? = { gesture ->
+        when (val action = gesturePrefs.actionFor(gesture)) {
+            com.example.data.GestureAction.LAUNCH_APP ->
+                gesturePrefs.packageFor(gesture)?.let { pkg -> { viewModel.launchGestureApp(pkg) } }
             com.example.data.GestureAction.NONE -> null
             com.example.data.GestureAction.SCREEN_OFF -> onDoubleTapScreenOff
             com.example.data.GestureAction.GOOGLE_SEARCH -> viewModel::openGoogleSearch
@@ -396,7 +398,8 @@ fun NephoApp(
             onResetLayout = viewModel::resetHomeLayout,
             onRemoveWidget = viewModel::removeHostedWidget,
             gesturePrefs = gesturePrefs,
-            onSetGestureAction = viewModel::setGestureAction
+            onSetGestureAction = viewModel::setGestureAction,
+            installedApps = installedApps
         )
     }
 
@@ -1347,10 +1350,10 @@ fun NephoApp(
                     .consumeWindowInsets(innerPadding)
                     .imePadding()
                     .homeScreenGestures(
-                        onDoubleTapScreenOff = gestureHandler(gesturePrefs.doubleTap),
-                        onSwipeLeftGoogleSearch = gestureHandler(gesturePrefs.swipeLeft),
-                        onSwipeRight = gestureHandler(gesturePrefs.swipeRight),
-                        onLongPress = gestureHandler(gesturePrefs.longPress)
+                        onDoubleTapScreenOff = gestureHandler(com.example.data.HomeGesture.DOUBLE_TAP),
+                        onSwipeLeftGoogleSearch = gestureHandler(com.example.data.HomeGesture.SWIPE_LEFT),
+                        onSwipeRight = gestureHandler(com.example.data.HomeGesture.SWIPE_RIGHT),
+                        onLongPress = gestureHandler(com.example.data.HomeGesture.LONG_PRESS)
                     )
                     .testTag("home_gesture_surface")
             ) {
