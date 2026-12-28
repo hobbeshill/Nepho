@@ -265,6 +265,10 @@ class SessionPreferences(private val context: Context) {
         val HOME_SHOW_QUOTES = booleanPreferencesKey("home_show_quotes")
         val HOME_SHOW_APP_DRAWER = booleanPreferencesKey("home_show_app_drawer")
         val HOME_SHOW_SHORTCUT_DOCK = booleanPreferencesKey("home_show_shortcut_dock")
+        fun gestureKey(gesture: com.example.data.HomeGesture) =
+            stringPreferencesKey("gesture_action_" + gesture.name.lowercase())
+        fun gestureAppKey(gesture: com.example.data.HomeGesture) =
+            stringPreferencesKey("gesture_app_" + gesture.name.lowercase())
         val HOME_DRAWER_HEIGHTS_JSON = stringPreferencesKey("home_drawer_heights_json")
         val HOSTED_WIDGET_IDS_JSON = stringPreferencesKey("hosted_widget_ids_json")
         val HOME_SECTION_ORDER_JSON = stringPreferencesKey("home_section_order_json")
@@ -675,6 +679,31 @@ class SessionPreferences(private val context: Context) {
     suspend fun setUpdateGithubRepo(repoSlug: String) {
         context.pulseSessionDataStore.edit { prefs ->
             prefs[Keys.UPDATE_GITHUB_REPO] = repoSlug.trim()
+        }
+    }
+
+    val gesturePrefsFlow: Flow<com.example.data.GesturePrefs> = context.pulseSessionDataStore.data.map { prefs ->
+        var result = com.example.data.GesturePrefs()
+        for (gesture in com.example.data.HomeGesture.values()) {
+            val action = prefs[Keys.gestureKey(gesture)]?.let { name ->
+                com.example.data.GestureAction.values().firstOrNull { it.name == name }
+            } ?: continue
+            result = result.with(gesture, action)
+        }
+        for (gesture in com.example.data.HomeGesture.values()) {
+            prefs[Keys.gestureAppKey(gesture)]?.let { result = result.withPackage(gesture, it) }
+        }
+        result
+    }
+
+    suspend fun setGestureAction(
+        gesture: com.example.data.HomeGesture,
+        action: com.example.data.GestureAction,
+        packageName: String? = null
+    ) {
+        context.pulseSessionDataStore.edit { prefs ->
+            prefs[Keys.gestureKey(gesture)] = action.name
+            if (packageName != null) prefs[Keys.gestureAppKey(gesture)] = packageName
         }
     }
 

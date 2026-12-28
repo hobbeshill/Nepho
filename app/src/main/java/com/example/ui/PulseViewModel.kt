@@ -150,6 +150,18 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         repository.sessionPreferences.drawerHeightsFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    val gesturePrefs: StateFlow<com.example.data.GesturePrefs> =
+        repository.sessionPreferences.gesturePrefsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.example.data.GesturePrefs())
+
+    fun setGestureAction(
+        gesture: com.example.data.HomeGesture,
+        action: com.example.data.GestureAction,
+        packageName: String? = null
+    ) {
+        viewModelScope.launch { repository.sessionPreferences.setGestureAction(gesture, action, packageName) }
+    }
+
     fun setDrawerHeight(key: String, heightDp: Float?) {
         viewModelScope.launch { repository.sessionPreferences.setDrawerHeight(key, heightDp) }
     }
@@ -887,6 +899,18 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateAppSearchQuery(query: String) {
         _appSearchQuery.value = query
+    }
+
+    fun launchGestureApp(packageName: String) {
+        val ctx = getApplication<Application>()
+        if (!LauncherAppCatalog.launchPackage(ctx, packageName)) {
+            emitSnackbar(
+                ctx.getString(
+                    R.string.open_app_unavailable,
+                    _installedApps.value.firstOrNull { it.packageName == packageName }?.label ?: packageName
+                )
+            )
+        }
     }
 
     fun launchInstalledApp(app: LauncherAppInfo) {

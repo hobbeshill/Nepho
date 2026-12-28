@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -806,7 +807,10 @@ fun HomeSectionsDialog(
     calmPrefs: CalmVisualPrefs = CalmVisualPrefs(),
     onSetCalmPrefs: (CalmVisualPrefs) -> Unit = {},
     onResetLayout: (() -> Unit)? = null,
-    onRemoveWidget: (Int) -> Unit = {}
+    onRemoveWidget: (Int) -> Unit = {},
+    gesturePrefs: com.example.data.GesturePrefs = com.example.data.GesturePrefs(),
+    onSetGestureAction: (com.example.data.HomeGesture, com.example.data.GestureAction, String?) -> Unit = { _, _, _ -> },
+    installedApps: List<com.example.launcher.LauncherAppInfo> = emptyList()
 ) {
     val palette = LocalNephoPalette.current
     val orderedSections = sections.normalizedEntries
@@ -909,6 +913,31 @@ fun HomeSectionsDialog(
                     text = stringResource(R.string.calm_section_title),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = palette.accent
+                )
+
+                HorizontalDivider(
+                    color = palette.border,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+                Text(
+                    text = stringResource(R.string.gestures_section_title),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = palette.accent
+                )
+                com.example.data.HomeGesture.values().forEach { gesture ->
+                    GestureActionRow(
+                        gesture = gesture,
+                        action = gesturePrefs.actionFor(gesture),
+                        appLabel = gesturePrefs.packageFor(gesture)?.let { pkg ->
+                            installedApps.firstOrNull { it.packageName == pkg }?.label ?: pkg
+                        },
+                        apps = installedApps,
+                        onSelect = { action, pkg -> onSetGestureAction(gesture, action, pkg) }
+                    )
+                }
+                HorizontalDivider(
+                    color = palette.border,
+                    modifier = Modifier.padding(vertical = 4.dp)
                 )
 
                 CalmToggleRow(
@@ -1225,5 +1254,112 @@ private fun HomeSectionToggleRow(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface
         )
+    }
+}
+
+@Composable
+private fun GestureActionRow(
+    gesture: com.example.data.HomeGesture,
+    action: com.example.data.GestureAction,
+    appLabel: String?,
+    apps: List<com.example.launcher.LauncherAppInfo>,
+    onSelect: (com.example.data.GestureAction, String?) -> Unit
+) {
+    var showPicker by remember { mutableStateOf(false) }
+    var expanded by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val gestureLabel = stringResource(
+        when (gesture) {
+            com.example.data.HomeGesture.DOUBLE_TAP -> R.string.gesture_double_tap
+            com.example.data.HomeGesture.SWIPE_LEFT -> R.string.gesture_swipe_left
+            com.example.data.HomeGesture.SWIPE_RIGHT -> R.string.gesture_swipe_right
+            com.example.data.HomeGesture.LONG_PRESS -> R.string.gesture_long_press
+        }
+    )
+    @Composable
+    fun actionLabel(a: com.example.data.GestureAction) = stringResource(
+        when (a) {
+            com.example.data.GestureAction.NONE -> R.string.gesture_action_none
+            com.example.data.GestureAction.SCREEN_OFF -> R.string.gesture_action_screen_off
+            com.example.data.GestureAction.GOOGLE_SEARCH -> R.string.gesture_action_google_search
+            com.example.data.GestureAction.APP_DRAWER -> R.string.gesture_action_app_drawer
+            com.example.data.GestureAction.CHECK_MESSAGES -> R.string.gesture_action_check_messages
+            com.example.data.GestureAction.LAUNCH_APP -> R.string.gesture_action_launch_app
+        }
+    )
+    if (showPicker) {
+        AlertDialog(
+            onDismissRequest = { showPicker = false },
+            title = { Text(stringResource(R.string.gesture_pick_app_title)) },
+            text = {
+                LazyColumn {
+                    items(apps, key = { it.packageName }) { app ->
+                        Text(
+                            text = app.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showPicker = false
+                                    onSelect(com.example.data.GestureAction.LAUNCH_APP, app.packageName)
+                                }
+                                .padding(vertical = 12.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPicker = false }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            }
+        )
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = gestureLabel,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        Box {
+            TextButton(
+                onClick = { expanded = true },
+                modifier = Modifier.testTag("gesture_action_${gesture.name.lowercase()}")
+            ) {
+                Text(
+                    if (action == com.example.data.GestureAction.LAUNCH_APP && appLabel != null) {
+                        appLabel
+                    } else {
+                        actionLabel(action)
+                    }
+                )
+            }
+            androidx.compose.material3.DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false }
+            ) {
+                com.example.data.GestureAction.values().forEach { option ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(actionLabel(option)) },
+                        onClick = {
+                            expanded = false
+                            if (option == com.example.data.GestureAction.LAUNCH_APP) {
+                                showPicker = true
+                            } else {
+                                onSelect(option, null)
+                            }
+                        },
+                        modifier = Modifier.testTag(
+                            "gesture_option_${gesture.name.lowercase()}_${option.name.lowercase()}"
+                        )
+                    )
+                }
+            }
+        }
     }
 }

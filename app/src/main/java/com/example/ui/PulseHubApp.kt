@@ -190,6 +190,7 @@ fun NephoApp(
     val homeSections by viewModel.homeSections.collectAsStateWithLifecycle()
     val hostedWidgetIds by viewModel.hostedWidgetIds.collectAsStateWithLifecycle()
     val drawerHeights by viewModel.drawerHeights.collectAsStateWithLifecycle()
+    val gesturePrefs by viewModel.gesturePrefs.collectAsStateWithLifecycle()
     HostedWidgetListeningEffect(active = hostedWidgetIds.isNotEmpty())
     val calmVisualPrefs by viewModel.calmVisualPrefs.collectAsStateWithLifecycle()
     val priorityShieldPrefs by viewModel.priorityShieldPrefs.collectAsStateWithLifecycle()
@@ -246,6 +247,18 @@ fun NephoApp(
         dismissKeyboard()
         showShortcutDrawer = false
         showAlphabeticalAppDrawer = true
+    }
+
+    val gestureHandler: (com.example.data.HomeGesture) -> (() -> Unit)? = { gesture ->
+        when (val action = gesturePrefs.actionFor(gesture)) {
+            com.example.data.GestureAction.LAUNCH_APP ->
+                gesturePrefs.packageFor(gesture)?.let { pkg -> { viewModel.launchGestureApp(pkg) } }
+            com.example.data.GestureAction.NONE -> null
+            com.example.data.GestureAction.SCREEN_OFF -> onDoubleTapScreenOff
+            com.example.data.GestureAction.GOOGLE_SEARCH -> viewModel::openGoogleSearch
+            com.example.data.GestureAction.APP_DRAWER -> openAlphabeticalAppDrawer
+            com.example.data.GestureAction.CHECK_MESSAGES -> viewModel::pullHeldMessages
+        }
     }
 
     LaunchedEffect(pendingWidgetThreadId, allNotifications, priorityShieldPrefs) {
@@ -383,7 +396,10 @@ fun NephoApp(
             calmPrefs = calmVisualPrefs,
             onSetCalmPrefs = viewModel::setCalmVisualPrefs,
             onResetLayout = viewModel::resetHomeLayout,
-            onRemoveWidget = viewModel::removeHostedWidget
+            onRemoveWidget = viewModel::removeHostedWidget,
+            gesturePrefs = gesturePrefs,
+            onSetGestureAction = viewModel::setGestureAction,
+            installedApps = installedApps
         )
     }
 
@@ -1334,8 +1350,10 @@ fun NephoApp(
                     .consumeWindowInsets(innerPadding)
                     .imePadding()
                     .homeScreenGestures(
-                        onDoubleTapScreenOff = onDoubleTapScreenOff,
-                        onSwipeLeftGoogleSearch = viewModel::openGoogleSearch
+                        onDoubleTapScreenOff = gestureHandler(com.example.data.HomeGesture.DOUBLE_TAP),
+                        onSwipeLeftGoogleSearch = gestureHandler(com.example.data.HomeGesture.SWIPE_LEFT),
+                        onSwipeRight = gestureHandler(com.example.data.HomeGesture.SWIPE_RIGHT),
+                        onLongPress = gestureHandler(com.example.data.HomeGesture.LONG_PRESS)
                     )
                     .testTag("home_gesture_surface")
             ) {

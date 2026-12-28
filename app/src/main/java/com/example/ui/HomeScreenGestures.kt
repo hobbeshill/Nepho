@@ -184,14 +184,15 @@ fun Modifier.swipeUpGestureOverlay(
 /**
  * Adds home-screen level gestures without interfering with vertical scrolling,
  * clickable buttons, horizontal chip bars, or swipe-to-dismiss notification cards:
- * - Double-tapping unconsumed home screen space turns the screen off.
- * - Swiping left (right-to-left) anywhere not consumed by a horizontal child opens Google Search.
+ * - Double-tap, long-press, swipe-left and swipe-right run user-configured actions (null = disabled).
  * - Swiping up from the bottom edge zone opens the alphabetical app drawer even when the screen can scroll.
  * - Swiping up anywhere opens the app drawer when the home screen cannot scroll further.
  */
 fun Modifier.homeScreenGestures(
-    onDoubleTapScreenOff: () -> Unit,
-    onSwipeLeftGoogleSearch: () -> Unit,
+    onDoubleTapScreenOff: (() -> Unit)?,
+    onSwipeLeftGoogleSearch: (() -> Unit)?,
+    onSwipeRight: (() -> Unit)? = null,
+    onLongPress: (() -> Unit)? = null,
     canScrollForward: Boolean = true,
     onSwipeUpWhenCannotScroll: () -> Unit = {},
     onSwipeUpFromBottom: (() -> Unit)? = null,
@@ -204,11 +205,24 @@ fun Modifier.homeScreenGestures(
     val currentCanScrollForward = rememberUpdatedState(canScrollForward)
     val currentOnSwipeUpWhenCannotScroll = rememberUpdatedState(onSwipeUpWhenCannotScroll)
     val currentOnSwipeUpFromBottom = rememberUpdatedState(onSwipeUpFromBottom)
+    val currentDoubleTap = rememberUpdatedState(onDoubleTapScreenOff)
+    val currentSwipeLeft = rememberUpdatedState(onSwipeLeftGoogleSearch)
+    val currentSwipeRight = rememberUpdatedState(onSwipeRight)
+    val currentLongPress = rememberUpdatedState(onLongPress)
 
     this
-        .pointerInput(onDoubleTapScreenOff) {
+        .pointerInput(onDoubleTapScreenOff != null, onLongPress != null) {
             detectTapGestures(
-                onDoubleTap = { onDoubleTapScreenOff() }
+                onDoubleTap = if (onDoubleTapScreenOff != null) {
+                    { currentDoubleTap.value?.invoke() }
+                } else {
+                    null
+                },
+                onLongPress = if (onLongPress != null) {
+                    { currentLongPress.value?.invoke() }
+                } else {
+                    null
+                }
             )
         }
         .pointerInput(swipeUpThresholdPx, bottomZonePx) {
@@ -286,7 +300,7 @@ fun Modifier.homeScreenGestures(
                 }
             }
         }
-        .pointerInput(onSwipeLeftGoogleSearch, swipeThresholdPx) {
+        .pointerInput(onSwipeLeftGoogleSearch != null, onSwipeRight != null, swipeThresholdPx) {
             val touchSlop = viewConfiguration.touchSlop
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -313,14 +327,25 @@ fun Modifier.homeScreenGestures(
                     }
 
                     // Claim clear leftward horizontal drags past touch slop so underlying cards don't click.
-                    if (totalDx < -touchSlop && abs(totalDx) >= abs(totalDy) * 1.5f) {
+                    if (abs(totalDx) > touchSlop && abs(totalDx) >= abs(totalDy) * 1.5f &&
+                        ((totalDx < 0f && currentSwipeLeft.value != null) ||
+                            (totalDx > 0f && currentSwipeRight.value != null))
+                    ) {
                         change.consume()
                     }
 
                     if (!triggered && HomeGestureActions.isHorizontalSwipeLeft(totalDx, totalDy, swipeThresholdPx)) {
+                        val handler = currentSwipeLeft.value ?: continue
                         triggered = true
                         change.consume()
-                        onSwipeLeftGoogleSearch()
+                        handler()
+                        break
+                    }
+                    if (!triggered && totalDx >= swipeThresholdPx && abs(totalDx) >= abs(totalDy) * 1.5f) {
+                        val handler = currentSwipeRight.value ?: continue
+                        triggered = true
+                        change.consume()
+                        handler()
                         break
                     }
                 }
