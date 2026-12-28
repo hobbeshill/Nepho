@@ -302,14 +302,17 @@ fun AlphabeticalAppDrawerSheet(
                     )
                 )
 
-                WebSuggestionsBlock(
-                    query = searchQuery,
-                    onPick = {
-                        focusManager.clearFocus(force = true)
-                        keyboardController?.hide()
-                        onSearchWeb(it)
-                    }
-                )
+                // Apps come first; Google suggestions lead only once no app can match.
+                if (groupedApps.isEmpty()) {
+                    WebSuggestionsBlock(
+                        query = searchQuery,
+                        onPick = {
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
+                            onSearchWeb(it)
+                        }
+                    )
+                }
 
                 // Sticky A-Z jump strip
                 val letters = groupedApps.keys.toList()
@@ -516,6 +519,18 @@ fun AlphabeticalAppDrawerSheet(
                                     }
                                 }
                             }
+                        }
+                    }
+                    if (isSearching && groupedApps.isNotEmpty()) {
+                        item(key = "sheet_drawer_web_suggestions") {
+                            WebSuggestionsBlock(
+                                query = searchQuery,
+                                onPick = {
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
+                                    onSearchWeb(it)
+                                }
+                            )
                         }
                     }
                 }
