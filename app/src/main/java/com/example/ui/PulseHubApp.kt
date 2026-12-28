@@ -509,6 +509,10 @@ fun NephoApp(
         val isThreadPriorityEligible = PriorityShieldPolicy.isPriorityEligiblePackage(latestThreadItem.packageName)
         val isThreadPriorityContact = isThreadPriorityEligible &&
             PriorityShieldPolicy.isPriorityItem(latestThreadItem, priorityShieldPrefs.contacts)
+        val isThreadAppPriority = PriorityShieldPolicy.isPriorityApp(
+            latestThreadItem.packageName,
+            priorityShieldPrefs.priorityAppPackages
+        )
         ThreadPopupDialog(
             threadItems = threadItems,
             onDismissRequest = { threadTargetId = null },
@@ -530,6 +534,10 @@ fun NephoApp(
                 { viewModel.toggleSenderPriority(latestThreadItem) }
             } else {
                 null
+            },
+            isAppPriority = isThreadAppPriority,
+            onToggleAppPriority = {
+                viewModel.setAppPriority(latestThreadItem.packageName, !isThreadAppPriority)
             }
         )
     }
