@@ -1302,9 +1302,7 @@ fun NephoApp(
             }
         ) { innerPadding ->
             val lightingPhase = LocalCalmLightingPhase.current
-            val backdropAngle = rememberCounterSpinAngle(
-                mediaPlaybackState.isActive && mediaPlaybackState.isPlaying
-            )
+            val backdropAngle = rememberCounterSpinAngle(spinning = true)
             val touchRippleController = rememberCalmTouchRippleController()
             LaunchedEffect(isPullingMessages) {
                 if (isPullingMessages) {
