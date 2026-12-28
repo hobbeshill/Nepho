@@ -173,6 +173,7 @@ fun NephoApp(
 
     // Home Replacement / Launcher states
     val mediaPlaybackState by viewModel.mediaPlaybackState.collectAsStateWithLifecycle()
+    val lastArtwork by viewModel.lastArtwork.collectAsStateWithLifecycle()
     val nextAlarmSummary by viewModel.nextAlarmSummary.collectAsStateWithLifecycle()
     val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
     val appSearchQuery by viewModel.appSearchQuery.collectAsStateWithLifecycle()
@@ -1302,9 +1303,7 @@ fun NephoApp(
             }
         ) { innerPadding ->
             val lightingPhase = LocalCalmLightingPhase.current
-            val backdropAngle = rememberCounterSpinAngle(
-                mediaPlaybackState.isActive && mediaPlaybackState.isPlaying
-            )
+            val backdropAngle = rememberCounterSpinAngle(spinning = true)
             val touchRippleController = rememberCalmTouchRippleController()
             LaunchedEffect(isPullingMessages) {
                 if (isPullingMessages) {
@@ -1316,7 +1315,7 @@ fun NephoApp(
                     .fillMaxSize()
                     .ambientCalmBackdrop(palette = palette)
                     .albumArtBackdrop(
-                        artwork = mediaPlaybackState.artworkBitmap.takeIf { mediaPlaybackState.isActive },
+                        artwork = mediaPlaybackState.artworkBitmap ?: lastArtwork,
                         angle = backdropAngle
                     )
                     .calmTouchRippleOverlay(
