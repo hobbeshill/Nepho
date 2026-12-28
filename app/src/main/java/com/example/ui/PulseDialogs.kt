@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -806,7 +807,9 @@ fun HomeSectionsDialog(
     calmPrefs: CalmVisualPrefs = CalmVisualPrefs(),
     onSetCalmPrefs: (CalmVisualPrefs) -> Unit = {},
     onResetLayout: (() -> Unit)? = null,
-    onRemoveWidget: (Int) -> Unit = {}
+    onRemoveWidget: (Int) -> Unit = {},
+    gesturePrefs: com.example.data.GesturePrefs = com.example.data.GesturePrefs(),
+    onSetGestureAction: (com.example.data.HomeGesture, com.example.data.GestureAction) -> Unit = { _, _ -> }
 ) {
     val palette = LocalNephoPalette.current
     val orderedSections = sections.normalizedEntries
@@ -909,6 +912,27 @@ fun HomeSectionsDialog(
                     text = stringResource(R.string.calm_section_title),
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = palette.accent
+                )
+
+                HorizontalDivider(
+                    color = palette.border,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+                Text(
+                    text = stringResource(R.string.gestures_section_title),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = palette.accent
+                )
+                com.example.data.HomeGesture.values().forEach { gesture ->
+                    GestureActionRow(
+                        gesture = gesture,
+                        action = gesturePrefs.actionFor(gesture),
+                        onSelect = { onSetGestureAction(gesture, it) }
+                    )
+                }
+                HorizontalDivider(
+                    color = palette.border,
+                    modifier = Modifier.padding(vertical = 4.dp)
                 )
 
                 CalmToggleRow(
@@ -1225,5 +1249,69 @@ private fun HomeSectionToggleRow(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface
         )
+    }
+}
+
+@Composable
+private fun GestureActionRow(
+    gesture: com.example.data.HomeGesture,
+    action: com.example.data.GestureAction,
+    onSelect: (com.example.data.GestureAction) -> Unit
+) {
+    var expanded by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val gestureLabel = stringResource(
+        when (gesture) {
+            com.example.data.HomeGesture.DOUBLE_TAP -> R.string.gesture_double_tap
+            com.example.data.HomeGesture.SWIPE_LEFT -> R.string.gesture_swipe_left
+            com.example.data.HomeGesture.SWIPE_RIGHT -> R.string.gesture_swipe_right
+            com.example.data.HomeGesture.LONG_PRESS -> R.string.gesture_long_press
+        }
+    )
+    @Composable
+    fun actionLabel(a: com.example.data.GestureAction) = stringResource(
+        when (a) {
+            com.example.data.GestureAction.NONE -> R.string.gesture_action_none
+            com.example.data.GestureAction.SCREEN_OFF -> R.string.gesture_action_screen_off
+            com.example.data.GestureAction.GOOGLE_SEARCH -> R.string.gesture_action_google_search
+            com.example.data.GestureAction.APP_DRAWER -> R.string.gesture_action_app_drawer
+            com.example.data.GestureAction.CHECK_MESSAGES -> R.string.gesture_action_check_messages
+        }
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = gestureLabel,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        Box {
+            TextButton(
+                onClick = { expanded = true },
+                modifier = Modifier.testTag("gesture_action_${gesture.name.lowercase()}")
+            ) {
+                Text(actionLabel(action))
+            }
+            androidx.compose.material3.DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false }
+            ) {
+                com.example.data.GestureAction.values().forEach { option ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(actionLabel(option)) },
+                        onClick = {
+                            expanded = false
+                            onSelect(option)
+                        },
+                        modifier = Modifier.testTag(
+                            "gesture_option_${gesture.name.lowercase()}_${option.name.lowercase()}"
+                        )
+                    )
+                }
+            }
+        }
     }
 }

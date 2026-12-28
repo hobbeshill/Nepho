@@ -150,6 +150,14 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         repository.sessionPreferences.drawerHeightsFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    val gesturePrefs: StateFlow<com.example.data.GesturePrefs> =
+        repository.sessionPreferences.gesturePrefsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.example.data.GesturePrefs())
+
+    fun setGestureAction(gesture: com.example.data.HomeGesture, action: com.example.data.GestureAction) {
+        viewModelScope.launch { repository.sessionPreferences.setGestureAction(gesture, action) }
+    }
+
     fun setDrawerHeight(key: String, heightDp: Float?) {
         viewModelScope.launch { repository.sessionPreferences.setDrawerHeight(key, heightDp) }
     }
