@@ -359,7 +359,7 @@ fun LazyListScope.appDrawerSectionItems(
 
     val isSearching = searchQuery.isNotBlank()
 
-    if (isSearching) {
+    if (isSearching && groupedApps.isEmpty()) {
         item(key = "app_drawer_web_suggestions") {
             WebSuggestionsBlock(query = searchQuery, onPick = onSearchWeb)
         }
@@ -495,6 +495,12 @@ fun LazyListScope.appDrawerSectionItems(
                     }
                 }
             }
+        }
+    }
+
+    if (isSearching && groupedApps.isNotEmpty()) {
+        item(key = "app_drawer_web_suggestions_after_apps") {
+            WebSuggestionsBlock(query = searchQuery, onPick = onSearchWeb)
         }
     }
 }
