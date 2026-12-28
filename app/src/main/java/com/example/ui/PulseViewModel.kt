@@ -123,6 +123,18 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     private val mediaController = MediaPlaybackController(application)
     val mediaPlaybackState: StateFlow<MediaPlaybackState> = mediaController.state
 
+    /** Most recent album art seen from the player; kept after the media session ends. */
+    private val _lastArtwork = MutableStateFlow<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    val lastArtwork: StateFlow<androidx.compose.ui.graphics.ImageBitmap?> = _lastArtwork.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            mediaController.state.collect { state ->
+                state.artworkBitmap?.let { _lastArtwork.value = it }
+            }
+        }
+    }
+
     private val _installedApps = MutableStateFlow<List<LauncherAppInfo>>(emptyList())
     val installedApps: StateFlow<List<LauncherAppInfo>> = _installedApps.asStateFlow()
 
