@@ -1135,6 +1135,7 @@ private fun SpinningRecord(
                 bitmap = artwork,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
+                colorFilter = com.example.ui.theme.MonochromeIconColorFilter,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
