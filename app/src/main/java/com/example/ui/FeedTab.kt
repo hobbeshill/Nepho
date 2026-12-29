@@ -562,7 +562,7 @@ internal fun AppGroupHeader(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable { onOpenApp() }
+                    .clickable { if (collapsed) onToggleCollapsed() else onOpenApp() }
                     .testTag("open_app_${representative.packageName}")
             ) {
                 SupportedAppIcon(
