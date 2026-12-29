@@ -36,7 +36,6 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowToast
 
 /**
  * Covers recovery of tap-to-open-thread after the in-memory PendingIntent handles are lost
@@ -88,7 +87,6 @@ class ThreadOpenRecoveryTest {
             viewModel.openSourceApp(item)
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(component, shadowOf(context).nextStartedActivity.component)
-            assertEquals(context.getString(R.string.source_message_fallback, item.appLabel), ShadowToast.getTextOfLatestToast())
             assertFalse(repo.getNotificationByKey(item.key)!!.isDismissed)
 
             val expired = PendingIntent.getActivity(
@@ -117,7 +115,6 @@ class ThreadOpenRecoveryTest {
             viewModel.openSourceApp(null, message("other-thread-message"))
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(component, shadowOf(context).nextStartedActivity.component)
-            assertEquals(context.getString(R.string.source_message_fallback, "Chat"), ShadowToast.getTextOfLatestToast())
         } finally {
             store.clear()
         }

@@ -122,8 +122,8 @@ class PulseRepository private constructor(
     /**
      * Opens only this notification's source-provided link and clears it once dispatched.
      */
-    suspend fun openSourceConversationAndClear(key: String): Boolean {
-        val opened = openSourceConversation(key)
+    suspend fun openSourceConversationAndClear(key: String, threadId: String? = null): Boolean {
+        val opened = openSourceConversation(key, threadId)
         if (opened) {
             dismissNotification(key)
         }

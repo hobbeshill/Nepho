@@ -13,7 +13,6 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.util.Log
-import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -1682,15 +1681,9 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
-            if (item != null && repository.openSourceConversationAndClear(item.key)) return@launch
+            if (item != null && repository.openSourceConversationAndClear(item.key, item.threadId)) return@launch
             val context = getApplication<Application>()
-            if (repository.launchSourceApp(app.packageName)) {
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.source_message_fallback, app.appLabel),
-                    Toast.LENGTH_LONG
-                ).show()
-            } else {
+            if (!repository.launchSourceApp(app.packageName)) {
                 emitSnackbar(context.getString(R.string.source_message_app_unavailable, app.appLabel))
             }
         }
