@@ -29,8 +29,8 @@ import com.example.data.PulseNotificationItem
 import com.example.data.PulseRepository
 import com.example.data.SessionMetrics
 import com.example.data.ShadeMode
+import com.example.data.SourceDeletionResult
 import com.example.data.SupportedApp
-import com.example.data.UndoDismissBatch
 import com.example.data.isNativeReplyActionLabel
 import com.example.data.local.CalmVisualPrefs
 import com.example.data.local.CaptureDiagnosticEntity
@@ -86,6 +86,8 @@ enum class PulseTab {
     STARRED
 }
 
+data class PendingThreadOpen(val threadId: String, val messageKey: String?)
+
 data class SnackbarEvent(
     val message: String,
     val actionLabel: String? = null,
@@ -106,8 +108,8 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = PulseRepository.getInstance(application)
     private val legacyDao = PulseDatabase.getInstance(application).pulseDao()
 
-    private val _pendingWidgetThreadId = MutableStateFlow<String?>(null)
-    val pendingWidgetThreadId: StateFlow<String?> = _pendingWidgetThreadId.asStateFlow()
+    private val _pendingWidgetThread = MutableStateFlow<PendingThreadOpen?>(null)
+    val pendingWidgetThread: StateFlow<PendingThreadOpen?> = _pendingWidgetThread.asStateFlow()
 
     val updateGithubRepo: StateFlow<String> = repository.sessionPreferences.updateGithubRepoFlow
         .map { saved -> saved.ifBlank { BuildConfig.DEFAULT_GITHUB_REPO } }
@@ -1048,18 +1050,18 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         _selectedTab.value = tab
     }
 
-    fun openThreadFromWidget(threadId: String) {
+    fun openThreadFromWidget(threadId: String, messageKey: String? = null) {
         if (threadId.isBlank()) return
         _selectedTab.value = PulseTab.FEED
         _selectedAppFilter.value = null
         _unreadOnly.value = false
         _hasLinksOnly.value = false
         _searchQuery.value = ""
-        _pendingWidgetThreadId.value = threadId
+        _pendingWidgetThread.value = PendingThreadOpen(threadId, messageKey?.takeIf { it.isNotBlank() })
     }
 
     fun clearPendingWidgetThreadId() {
-        _pendingWidgetThreadId.value = null
+        _pendingWidgetThread.value = null
     }
 
     fun applyAppFilterFromWidget(
@@ -1599,21 +1601,25 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun dismissNotification(key: String) {
+    fun deleteNotification(key: String) {
+        deleteNotifications(listOf(key))
+    }
+
+    fun deleteNotifications(keys: List<String>) {
         viewModelScope.launch {
-            repository.dismissNotification(key)
+            val results = keys.distinct().mapNotNull { repository.deleteFromSourceAndDismiss(it) }
+            showDeletionResult(results)
         }
     }
 
-    fun dismissNotificationWithUndo(key: String) {
-        viewModelScope.launch {
-            val batch = repository.dismissNotificationWithUndo(key) ?: return@launch
-            emitSnackbar(
-                message = "Alert dismissed",
-                actionLabel = "Undo",
-                onAction = { restoreDismissedBatch(batch) }
-            )
-        }
+    private fun showDeletionResult(results: List<SourceDeletionResult>) {
+        if (results.isEmpty()) return
+        val notDeleted = results.count { it != SourceDeletionResult.REQUESTED }
+        val ctx = getApplication<Application>()
+        emitSnackbar(
+            if (notDeleted > 0) ctx.getString(R.string.source_delete_fallback, notDeleted)
+            else ctx.getString(R.string.source_delete_requested)
+        )
     }
 
     fun notifyStarredSwipeProtected() {
@@ -1629,37 +1635,17 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun clearAppGroupWithUndo(packageName: String, appLabel: String) {
+    fun clearAppGroup(packageName: String, appLabel: String) {
         viewModelScope.launch {
-            val batch = repository.dismissUnstarredForPackageWithUndo(packageName)
-            when {
-                batch.items.isNotEmpty() -> {
-                    val count = batch.items.size
-                    val starredSuffix = if (batch.keptStarredCount > 0) {
-                        " (${batch.keptStarredCount} starred kept)"
-                    } else {
-                        ""
-                    }
-                    emitSnackbar(
-                        message = "Cleared $count $appLabel alert${if (count == 1) "" else "s"}$starredSuffix",
-                        actionLabel = "Undo",
-                        onAction = { restoreDismissedBatch(batch) }
-                    )
-                }
-                batch.keptStarredCount > 0 -> {
-                    emitSnackbar("All $appLabel alerts are starred and protected.")
-                }
-            }
-        }
-    }
-
-    private fun restoreDismissedBatch(batch: UndoDismissBatch) {
-        viewModelScope.launch {
-            repository.restoreDismissedBatch(batch)
+            showDeletionResult(repository.deletePackageFromSourceAndDismiss(packageName))
         }
     }
 
     fun executeSecondaryAction(key: String, actionLabel: String) {
+        if (repository.isSourceDeleteAction(key, actionLabel)) {
+            deleteNotifications(listOf(key))
+            return
+        }
         viewModelScope.launch {
             val targetAppLabel = allActiveNotifications.value
                 .firstOrNull { it.key == key }?.appLabel
@@ -1671,6 +1657,8 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
                 emitSnackbar(
                     getApplication<Application>().getString(R.string.reply_failed_toast, targetAppLabel)
                 )
+            } else if (!dispatched) {
+                emitSnackbar(getApplication<Application>().getString(R.string.source_action_failed))
             }
         }
     }
@@ -1682,16 +1670,14 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun openSourceApp(item: PulseNotificationItem) {
+    fun openSourceApp(item: PulseNotificationItem?) {
+        if (item == null) {
+            emitSnackbar(getApplication<Application>().getString(R.string.source_message_unavailable))
+            return
+        }
         viewModelScope.launch {
             if (repository.openSourceConversationAndClear(item.key)) return@launch
-            // The original thread intent expired (e.g. after a process restart):
-            // open the source app itself instead of failing silently.
-            if (!repository.launchSourceApp(item.packageName)) {
-                emitSnackbar(
-                    "The original ${item.appLabel} conversation is no longer available. Open it in ${item.appLabel}."
-                )
-            }
+            emitSnackbar(getApplication<Application>().getString(R.string.source_message_unavailable))
         }
     }
 

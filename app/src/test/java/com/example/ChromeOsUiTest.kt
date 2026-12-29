@@ -263,8 +263,38 @@ class ChromeOsUiTest {
         }
         composeRule.onNodeWithTag("card_app_watermark_test", useUnmergedTree = true)
             .assertExists()
-        composeRule.onNodeWithTag("starred_badge_test", useUnmergedTree = true)
-            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("starred_badge_test", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `thread app link uses the message selected before opening the popup`() {
+        val older = PulseNotificationItem(
+            key = "older", notificationId = 1, packageName = SupportedApp.GMAIL.packageName,
+            appLabel = "Gmail", title = "Alex", body = "Older message", postTime = 1000,
+            isRead = false, isDismissed = false, canReply = false, secondaryActions = emptyList(),
+            replies = emptyList(), urls = emptyList(), sourceChannel = "LISTENER"
+        )
+        val newer = older.copy(key = "newer", notificationId = 2, body = "Newer message", postTime = 2000)
+        var openedKey: String? = null
+        composeRule.setContent {
+            NephoTheme {
+                ThreadPopupDialog(
+                    threadItems = listOf(older, newer),
+                    sourceItem = older,
+                    onDismissRequest = {},
+                    onOpenApp = { openedKey = it?.key },
+                    onToggleStar = {},
+                    onOpenReminderDialog = {},
+                    shouldDirectShareGif = false,
+                    onStageGif = { null },
+                    onSendReply = { _, _, _, _ -> },
+                    onDismissThread = {},
+                    onSecondaryAction = { _, _ -> }
+                )
+            }
+        }
+        composeRule.onNodeWithTag("thread_open_app").performClick()
+        composeRule.runOnIdle { assertEquals("older", openedKey) }
     }
 
     @Test
@@ -316,6 +346,7 @@ class ChromeOsUiTest {
         }
 
         // GIF picker button, preview card, and Share GIF button are visible even when canReply is false
+        composeRule.onNodeWithTag("thread_star_button").assertDoesNotExist()
         composeRule.onNodeWithTag("thread_attach_gif_button").assertIsDisplayed()
         composeRule.onNodeWithTag("thread_gif_preview_card").assertIsDisplayed()
         composeRule.onNodeWithTag("thread_send_reply_button")
@@ -1639,7 +1670,7 @@ class ChromeOsUiTest {
     }
 
     @Test
-    fun `starring a message moves it from Feed into Starred under its app heading and unstarring returns it to Feed`() {
+    fun `message star controls and starred navigation are unavailable`() {
         val selectedTab = mutableStateOf(PulseTab.FEED)
         val items = mutableStateOf(
             listOf(
@@ -1732,32 +1763,12 @@ class ChromeOsUiTest {
             }
         }
 
-        // Initially visible in Feed; tapping Star moves it out of Feed
         composeRule.onNodeWithTag("notification_card_gmail_star_1").assertIsDisplayed()
-        composeRule.onNodeWithTag("star_button_gmail_star_1").performClick()
-        composeRule.onNodeWithTag("notification_card_gmail_star_1").assertDoesNotExist()
-
-        // Switch to Starred tab: message appears beneath its Gmail source app heading
-        composeRule.onNodeWithTag("nav_tab_starred").performClick()
-        composeRule.onNodeWithTag("starred_app_group_header_${SupportedApp.GMAIL.packageName}")
-            .assertIsDisplayed()
-            .assertTextContains("Gmail", substring = true)
-        composeRule.onNodeWithTag("starred_card_gmail_star_1").assertIsDisplayed()
-
-        // Tapping extracted URL chip inside Starred opens browser callback directly
-        composeRule.onNodeWithTag("starred_card_links_chip_gmail_star_1").performClick()
-        composeRule.runOnIdle {
-            assertEquals("https://example.com/notes", openedUrl)
-        }
-
-        // Unstarring removes it from Starred and shows calm empty state
-        composeRule.onNodeWithTag("starred_unstar_button_gmail_star_1").performClick()
-        composeRule.onNodeWithTag("starred_card_gmail_star_1").assertDoesNotExist()
-        composeRule.onNodeWithTag("empty_starred_card").assertIsDisplayed()
-
-        // Returning to Feed confirms the message is back in Feed
-        composeRule.onNodeWithTag("nav_tab_feed").performClick()
+        composeRule.onNodeWithTag("star_button_gmail_star_1").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav_tab_starred").assertDoesNotExist()
+        composeRule.onNodeWithTag("swipe_box_gmail_star_1").performTouchInput { swipeLeft() }
         composeRule.onNodeWithTag("notification_card_gmail_star_1").assertIsDisplayed()
+        composeRule.runOnIdle { assertFalse(items.value.single().isStarred) }
     }
 
     @Test

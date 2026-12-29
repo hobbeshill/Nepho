@@ -25,11 +25,14 @@ import com.example.data.PulseJsonCodec
 import com.example.data.PulseRepository
 import com.example.data.ShadeMode
 import com.example.data.SupportedApp
+import com.example.data.SourceDeletionResult
+import com.example.data.SOURCE_CHANNEL_FILTERED
 import com.example.data.UrlExtractor
 import com.example.data.local.DigestEventEntity
 import com.example.data.local.DigestSummaryEntity
 import com.example.data.local.PulseDatabase
 import com.example.data.local.PulseNotificationEntity
+import com.example.data.local.ExtractedLinkEntity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -40,6 +43,7 @@ import com.example.launcher.LauncherAppInfo
 import com.example.launcher.WeatherConditionKind
 import com.example.launcher.WeatherService
 import com.example.notifications.NephoNotificationListener
+import com.example.notifications.extractActionHandles
 import com.example.ui.PulseTab
 import com.example.ui.PulseViewModel
 import com.example.updates.GitHubReleaseUpdater
@@ -88,6 +92,171 @@ class ExampleRobolectricTest {
             val cacheField = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache")
             cacheField.isAccessible = true
             (cacheField.get(null) as? MutableMap<*, *>)?.clear()
+        }
+    }
+
+    @Test
+    fun `source deletion uses only the matching source action and reports fallback`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val repo = PulseRepository.getInstance(context)
+        repo.resetSession()
+        val now = System.currentTimeMillis()
+        val intent = PendingIntent.getActivity(
+            context, 9871,
+            Intent(context, MainActivity::class.java).setAction("source.delete.test"),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        ingest(repo, "delete_source", SupportedApp.GMAIL, "Alice", "Message", now)
+        ingest(repo, "delete_missing", SupportedApp.GMAIL, "Alice", "Another", now + 1)
+        repo.registerNativeActionHandle(
+            "delete_source",
+            NativeReplyHandle(replyPendingIntent = null, secondaryActionIntents = mapOf("Delete" to intent))
+        )
+        repo.registerThreadActionHandle(
+            com.example.data.pulseThreadId(SupportedApp.GMAIL.packageName, "Alice"),
+            NativeReplyHandle(replyPendingIntent = null, secondaryActionIntents = mapOf("Delete" to intent))
+        )
+
+        assertEquals(SourceDeletionResult.NOT_AVAILABLE, repo.deleteFromSourceAndDismiss("delete_missing"))
+        assertEquals(null, shadowOf(context).nextStartedActivity)
+        assertEquals(SourceDeletionResult.REQUESTED, repo.deleteFromSourceAndDismiss("delete_source"))
+        assertEquals("source.delete.test", shadowOf(context).nextStartedActivity.action)
+        assertEquals(null, repo.deleteFromSourceAndDismiss("delete_source"))
+        assertTrue(repo.getNotificationByKey("delete_source")!!.isDismissed)
+        repo.resetSession()
+        Unit
+    }
+
+    @Test
+    fun `source deletion rejects self actions and reports expired actions`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val repo = PulseRepository.getInstance(context)
+        repo.resetSession()
+        val now = System.currentTimeMillis()
+        val expired = PendingIntent.getActivity(
+            context, 9872, Intent(context, MainActivity::class.java).setAction("source.expired.test"),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        expired.cancel()
+        ingest(repo, "expired_delete", SupportedApp.GMAIL, "Alice", "Message", now)
+        ingest(repo, "local_delete", SupportedApp.GMAIL, "Bob", "Message", now)
+        repo.registerNativeActionHandle(
+            "expired_delete",
+            NativeReplyHandle(replyPendingIntent = null, secondaryActionIntents = mapOf("Delete" to expired))
+        )
+        repo.registerNativeActionHandle(
+            "local_delete",
+            NativeReplyHandle(replyPendingIntent = null, secondaryActionIntents = mapOf("Delete" to expired), isSelfBroadcast = true)
+        )
+        assertEquals(SourceDeletionResult.FAILED, repo.deleteFromSourceAndDismiss("expired_delete"))
+        assertEquals(SourceDeletionResult.NOT_AVAILABLE, repo.deleteFromSourceAndDismiss("local_delete"))
+        assertTrue(repo.getNotificationByKey("expired_delete")!!.isDismissed)
+        assertTrue(repo.getNotificationByKey("local_delete")!!.isDismissed)
+        repo.resetSession()
+        Unit
+    }
+
+    @Test
+    fun `semantic delete action is used with a localized label and cleared when updated`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val repo = PulseRepository.getInstance(context)
+        repo.resetSession()
+        val intent = PendingIntent.getActivity(
+            context, 9873, Intent(context, MainActivity::class.java).setAction("source.semantic.delete"),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val action = Notification.Action.Builder(
+            Icon.createWithResource(context, R.drawable.ic_launcher_foreground), "Eliminar", intent
+        ).setSemanticAction(Notification.Action.SEMANTIC_ACTION_DELETE).build()
+        val notification = Notification.Builder(context, "test").setSmallIcon(R.drawable.ic_launcher_foreground)
+            .addAction(action).build()
+        val handle = extractActionHandles(notification).toNativeReplyHandle()
+        val now = System.currentTimeMillis()
+        ingest(repo, "semantic_delete", SupportedApp.GMAIL, "Alice", "Message", now)
+        repo.registerNativeActionHandle("semantic_delete", handle)
+        assertTrue(repo.isSourceDeleteAction("semantic_delete", "Eliminar"))
+        assertEquals(SourceDeletionResult.REQUESTED, repo.deleteFromSourceAndDismiss("semantic_delete"))
+        assertEquals("source.semantic.delete", shadowOf(context).nextStartedActivity.action)
+
+        ingest(repo, "updated_delete", SupportedApp.GMAIL, "Bob", "Message", now)
+        repo.registerNativeActionHandle("updated_delete", handle)
+        repo.registerNativeActionHandle("updated_delete", null)
+        assertEquals(SourceDeletionResult.NOT_AVAILABLE, repo.deleteFromSourceAndDismiss("updated_delete"))
+        repo.resetSession()
+        Unit
+    }
+
+    @Test
+    fun `shade deletion requests source action while external dismissal does not`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val repo = PulseRepository.getInstance(context)
+        repo.resetSession()
+        val now = System.currentTimeMillis()
+        val intent = PendingIntent.getActivity(
+            context, 9874, Intent(context, MainActivity::class.java).setAction("source.shade.delete"),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val handle = NativeReplyHandle(replyPendingIntent = null, secondaryActionIntents = mapOf("Delete" to intent))
+        ingest(repo, "shade_delete_test", SupportedApp.GMAIL, "Alice", "Message", now)
+        repo.registerNativeActionHandle("shade_delete_test", handle)
+        com.example.notifications.PulseActionReceiver().handleAction(
+            context, repo, com.example.notifications.PulseActionReceiver.ACTION_DISMISS, "shade_delete_test", 9874
+        )
+        assertEquals("source.shade.delete", shadowOf(context).nextStartedActivity.action)
+        assertTrue(repo.getNotificationByKey("shade_delete_test")!!.isDismissed)
+
+        ingest(repo, "external_delete_test", SupportedApp.GMAIL, "Bob", "Message", now)
+        repo.registerNativeActionHandle("external_delete_test", handle)
+        assertTrue(repo.syncDismissalFromSystem("external_delete_test"))
+        assertEquals(null, shadowOf(context).nextStartedActivity)
+        repo.resetSession()
+        Unit
+    }
+
+    @Test
+    fun `group deletion leaves hidden captures and other apps untouched`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = PulseRepository.getInstance(context)
+        repo.resetSession()
+        val now = System.currentTimeMillis()
+        ingest(repo, "visible_delete", SupportedApp.GMAIL, "Alice", "Message", now)
+        ingest(repo, "other_delete", SupportedApp.OUTLOOK, "Bob", "Message", now)
+        repo.recordFilteredCapture("hidden_delete", 888, SupportedApp.GMAIL.packageName, "Gmail", "Hidden", "Message", now)
+        assertEquals(listOf(SourceDeletionResult.NOT_AVAILABLE), repo.deletePackageFromSourceAndDismiss(SupportedApp.GMAIL.packageName))
+        assertTrue(repo.getNotificationByKey("visible_delete")!!.isDismissed)
+        assertFalse(repo.getNotificationByKey("other_delete")!!.isDismissed)
+        assertEquals(SOURCE_CHANNEL_FILTERED, repo.getNotificationByKey("hidden_delete")!!.sourceChannel)
+        assertFalse(repo.getNotificationByKey("hidden_delete")!!.isDismissed)
+        repo.resetSession()
+        Unit
+    }
+
+    @Test
+    fun `migration clears existing message and link stars without deleting data`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "unstar-migration-${UUID.randomUUID()}"
+        val builder = {
+            Room.databaseBuilder(context, PulseDatabase::class.java, name)
+                .addMigrations(PulseDatabase.MIGRATION_11_12)
+                .build()
+        }
+        try {
+            val original = builder()
+            val dao = original.pulseDao()
+            val now = System.currentTimeMillis()
+            dao.insertNotification(PulseNotificationEntity("starred", 1, "example", "Example", "Title", "Body", now, isStarred = true))
+            dao.insertLinks(listOf(ExtractedLinkEntity("link", "https://example.com", "https://example.com", "example.com", "starred", "example", "Example", "Title", now, isStarred = true)))
+            original.close()
+            context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { it.version = 11 }
+            val migrated = builder()
+            try {
+                assertFalse(migrated.pulseDao().getByKey("starred")!!.isStarred)
+                assertFalse(migrated.pulseDao().observeAllActiveLinks().first().single().isStarred)
+            } finally {
+                migrated.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
         }
     }
 
@@ -1441,6 +1610,7 @@ class ExampleRobolectricTest {
             assertNotNull(rowLaunch)
             assertEquals(MainActivity::class.java.name, rowLaunch.component?.className)
             assertEquals(snapshot.topUnreadAlerts[0].threadId, rowLaunch.getStringExtra(NephoUnreadWidgetProvider.EXTRA_WIDGET_THREAD_ID))
+            assertEquals(snapshot.topUnreadAlerts[0].key, rowLaunch.getStringExtra(NephoUnreadWidgetProvider.EXTRA_WIDGET_MESSAGE_KEY))
 
             // Tap app pill 0 -> direct Activity intent with EXTRA_WIDGET_APP_PACKAGE & EXTRA_WIDGET_UNREAD_ONLY
             expandedRoot.findViewById<View>(R.id.widget_app_pill_0).performClick()
@@ -1495,17 +1665,20 @@ class ExampleRobolectricTest {
         assertEquals("Slack", vm.searchQuery.value)
         assertTrue(vm.unreadOnly.value)
 
-        // Thread deep link resets filters and publishes pendingWidgetThreadId
+        // Thread deep link resets filters and preserves the selected message.
         val targetThread = "${SupportedApp.TWITTER.packageName}|@designweekly"
-        vm.openThreadFromWidget(targetThread)
+        vm.openThreadFromWidget(targetThread, "selected-message")
         assertEquals(PulseTab.FEED, vm.selectedTab.value)
         assertEquals(null, vm.selectedAppFilter.value)
         assertFalse(vm.unreadOnly.value)
         assertEquals("", vm.searchQuery.value)
-        assertEquals(targetThread, vm.pendingWidgetThreadId.value)
+        assertEquals(targetThread, vm.pendingWidgetThread.value?.threadId)
+        assertEquals("selected-message", vm.pendingWidgetThread.value?.messageKey)
+        vm.openThreadFromWidget(targetThread, "other-message")
+        assertEquals("other-message", vm.pendingWidgetThread.value?.messageKey)
 
         vm.clearPendingWidgetThreadId()
-        assertEquals(null, vm.pendingWidgetThreadId.value)
+        assertEquals(null, vm.pendingWidgetThread.value)
     }
 
     @Test
@@ -2120,7 +2293,7 @@ class ExampleRobolectricTest {
             )
             assertTrue(repo.getNotificationByKey("shade_swipe_1")!!.isDismissed)
 
-            // 2. Reply from Nepho shade -> records reply and dismisses in Feed
+            // 2. Without a source reply handle, the message remains in the Feed.
             ingest(repo, "shade_reply_1", SupportedApp.MESSAGES, "Taylor", "On my way?", now + 1, canReply = true)
             receiver.handleAction(
                 context = context,
@@ -2131,11 +2304,11 @@ class ExampleRobolectricTest {
                 replyText = "See you in 5!"
             )
             val replied = repo.getNotificationByKey("shade_reply_1")!!
-            assertTrue(replied.isDismissed)
-            assertTrue(replied.isRead)
-            assertTrue(replied.repliesJson.contains("See you in 5!"))
+            assertFalse(replied.isDismissed)
+            assertFalse(replied.isRead)
+            assertFalse(replied.repliesJson.contains("See you in 5!"))
 
-            // 3. Star toggle from Nepho shade -> syncs isStarred in Feed
+            // 3. Legacy star actions no longer change message state.
             ingest(repo, "shade_star_1", SupportedApp.OUTLOOK, "Finance", "Invoice attached", now + 2)
             assertFalse(repo.getNotificationByKey("shade_star_1")!!.isStarred)
             receiver.handleAction(
@@ -2145,7 +2318,7 @@ class ExampleRobolectricTest {
                 key = "shade_star_1",
                 notificationId = 4103
             )
-            assertTrue(repo.getNotificationByKey("shade_star_1")!!.isStarred)
+            assertFalse(repo.getNotificationByKey("shade_star_1")!!.isStarred)
 
             // 4. Nepho shade alert removed via NotificationListenerService (REASON_CANCEL_ALL) -> dismissed in Feed
             ingest(repo, "shade_nepho_clear_all", SupportedApp.GROUPME, "Crew", "Dinner tonight?", now + 3)

@@ -746,19 +746,6 @@ fun ShortcutDrawerSheet(
                     }
                 )
                 SectionJumpChip(
-                    label = if (starredCount > 0 && !calmPrefs.hideUnreadCounts) {
-                        "${stringResource(R.string.dock_jump_starred)} ($starredCount)"
-                    } else {
-                        stringResource(R.string.dock_jump_starred)
-                    },
-                    icon = Icons.Filled.Star,
-                    tag = "drawer_jump_starred",
-                    onClick = {
-                        onJumpToSection(HomeSectionTarget.STARRED)
-                        onDismiss()
-                    }
-                )
-                SectionJumpChip(
                     label = stringResource(R.string.dock_jump_apps),
                     icon = Icons.Filled.Apps,
                     tag = "drawer_jump_apps",

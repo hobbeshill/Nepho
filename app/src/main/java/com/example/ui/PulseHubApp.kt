@@ -167,7 +167,7 @@ fun NephoApp(
     val metrics by viewModel.metrics.collectAsStateWithLifecycle()
     val listenerHealth by viewModel.listenerHealth.collectAsStateWithLifecycle()
     val captureDiagnostics by viewModel.captureDiagnostics.collectAsStateWithLifecycle()
-    val pendingWidgetThreadId by viewModel.pendingWidgetThreadId.collectAsStateWithLifecycle()
+    val pendingWidgetThread by viewModel.pendingWidgetThread.collectAsStateWithLifecycle()
     val updateGithubRepo by viewModel.updateGithubRepo.collectAsStateWithLifecycle()
     val updateCheckState by viewModel.updateCheckState.collectAsStateWithLifecycle()
 
@@ -230,6 +230,7 @@ fun NephoApp(
     var isTasksInputFocused by remember { mutableStateOf(false) }
     var reminderTargetItem by remember { mutableStateOf<com.example.data.PulseNotificationItem?>(null) }
     var threadTargetId by rememberSaveable { mutableStateOf<String?>(null) }
+    var threadSourceKey by rememberSaveable { mutableStateOf<String?>(null) }
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
     val isImeVisible = WindowInsets.isImeVisible
     val isAppSearchElevated = isAppSearchFocused || appSearchQuery.isNotBlank()
@@ -261,10 +262,11 @@ fun NephoApp(
         }
     }
 
-    LaunchedEffect(pendingWidgetThreadId, allNotifications, priorityShieldPrefs) {
-        val targetId = pendingWidgetThreadId ?: return@LaunchedEffect
+    LaunchedEffect(pendingWidgetThread, allNotifications, priorityShieldPrefs) {
+        val request = pendingWidgetThread ?: return@LaunchedEffect
+        val targetId = request.threadId
         val matching = allNotifications.filter { it.threadId == targetId }
-        if (matching.isNotEmpty()) {
+        if (matching.isNotEmpty() && (request.messageKey == null || matching.any { it.key == request.messageKey })) {
             if (priorityShieldPrefs.enabled) {
                 val isAnyPriority = matching.any { PriorityShieldPolicy.isPriorityItem(it, priorityShieldPrefs) }
                 val isAnyStarred = matching.any { it.isStarred }
@@ -273,15 +275,17 @@ fun NephoApp(
                 }
             }
             threadTargetId = targetId
+            threadSourceKey = request.messageKey
             viewModel.markThreadAsRead(matching.filter { !it.isRead }.map { it.key })
             viewModel.clearPendingWidgetThreadId()
         }
     }
 
-    LaunchedEffect(pendingWidgetThreadId) {
-        if (pendingWidgetThreadId != null) {
+    LaunchedEffect(pendingWidgetThread) {
+        if (pendingWidgetThread != null) {
             delay(2_500L)
             viewModel.clearPendingWidgetThreadId()
+            viewModel.openSourceApp(null)
         }
     }
 
@@ -315,6 +319,7 @@ fun NephoApp(
             menuExpanded = false
             reminderTargetItem = null
             threadTargetId = null
+            threadSourceKey = null
             // Home press collapses every open app-group drawer across the inbox tabs
             allNotifications.forEach { item ->
                 collapsedGroups[item.packageName] = true
@@ -517,6 +522,7 @@ fun NephoApp(
     LaunchedEffect(threadTargetId, threadItems.isEmpty()) {
         if (threadTargetId != null && threadItems.isEmpty()) {
             threadTargetId = null
+            threadSourceKey = null
         }
     }
     if (threadItems.isNotEmpty()) {
@@ -531,8 +537,14 @@ fun NephoApp(
         )
         ThreadPopupDialog(
             threadItems = threadItems,
-            onDismissRequest = { threadTargetId = null },
+            onDismissRequest = {
+                threadTargetId = null
+                threadSourceKey = null
+            },
             onOpenApp = viewModel::openSourceApp,
+            sourceItem = allNotifications.firstOrNull {
+                it.key == threadSourceKey && it.threadId == threadTargetId
+            },
             onToggleStar = viewModel::toggleNotificationStar,
             onOpenReminderDialog = { item -> reminderTargetItem = item },
             shouldDirectShareGif = viewModel.shouldDirectShareGif(
@@ -542,7 +554,7 @@ fun NephoApp(
             onStageGif = viewModel::stageGifAttachment,
             onGifLoadFailed = viewModel::notifyGifLoadFailed,
             onSendReply = viewModel::sendInlineReply,
-            onDismissThread = { keys -> keys.forEach { viewModel.dismissNotification(it) } },
+            onDismissThread = viewModel::deleteNotifications,
             onSecondaryAction = viewModel::executeSecondaryAction,
             isPriorityEligible = isThreadPriorityEligible,
             isPriorityContact = isThreadPriorityContact,
@@ -900,6 +912,7 @@ fun NephoApp(
                                     onDismissBanner = viewModel::dismissBanner,
                                     onOpenThread = { item ->
                                         threadTargetId = item.threadId
+                                        threadSourceKey = item.key
                                         viewModel.markThreadAsRead(
                                             notifications
                                                 .filter { it.threadId == item.threadId && !it.isRead }
@@ -910,12 +923,12 @@ fun NephoApp(
                                     onOpenSelectedApp = viewModel::openSelectedApp,
                                     onToggleStar = viewModel::toggleNotificationStar,
                                     onSwipeToggleStar = viewModel::toggleNotificationStarFromSwipe,
-                                    onSwipeDismissItem = viewModel::dismissNotificationWithUndo,
+                                    onSwipeDismissItem = viewModel::deleteNotification,
                                     onSwipeStarBlocked = viewModel::notifyStarredSwipeProtected,
                                     onMarkGroupRead = viewModel::markAppGroupAsRead,
-                                    onClearGroup = viewModel::clearAppGroupWithUndo,
+                                    onClearGroup = viewModel::clearAppGroup,
                                     onOpenReminderDialog = { item -> reminderTargetItem = item },
-                                    onDismissItem = viewModel::dismissNotificationWithUndo,
+                                    onDismissItem = viewModel::deleteNotification,
                                     onOpenUrl = viewModel::openExternalUrl,
                                     filtersExpanded = false,
                                     onToggleFiltersExpanded = {},
@@ -937,6 +950,7 @@ fun NephoApp(
                                     onCheckQuietMessages = viewModel::pullHeldMessages,
                                     onOpenThread = { item ->
                                         threadTargetId = item.threadId
+                                        threadSourceKey = item.key
                                         viewModel.markThreadAsRead(
                                             quietNotifications
                                                 .filter { it.threadId == item.threadId && !it.isRead }
@@ -946,12 +960,12 @@ fun NephoApp(
                                     onOpenApp = viewModel::openSourceApp,
                                     onToggleStar = viewModel::toggleNotificationStar,
                                     onSwipeToggleStar = viewModel::toggleNotificationStarFromSwipe,
-                                    onSwipeDismissItem = viewModel::dismissNotificationWithUndo,
+                                    onSwipeDismissItem = viewModel::deleteNotification,
                                     onSwipeStarBlocked = viewModel::notifyStarredSwipeProtected,
                                     onMarkGroupRead = viewModel::markAppGroupAsRead,
-                                    onClearGroup = viewModel::clearAppGroupWithUndo,
+                                    onClearGroup = viewModel::clearAppGroup,
                                     onOpenReminderDialog = { item -> reminderTargetItem = item },
-                                    onDismissItem = viewModel::dismissNotificationWithUndo,
+                                    onDismissItem = viewModel::deleteNotification,
                                     onOpenUrl = viewModel::openExternalUrl
                                 )
                             }
@@ -964,6 +978,7 @@ fun NephoApp(
                                     onSearchQueryChange = viewModel::updateStarredSearchQuery,
                                     onOpenThread = { item ->
                                         threadTargetId = item.threadId
+                                        threadSourceKey = item.key
                                         viewModel.markThreadAsRead(
                                             starredNotifications
                                                 .filter { it.threadId == item.threadId && !it.isRead }
@@ -1897,17 +1912,6 @@ fun InboxModeSwitcher(
                         compact = true,
                         modifier = Modifier.weight(1f)
                     )
-                    InboxSegmentButton(
-                        selected = selectedTab == PulseTab.STARRED,
-                        label = stringResource(R.string.tab_starred),
-                        badgeCount = starredCount,
-                        icon = if (selectedTab == PulseTab.STARRED) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                        testTag = "nav_tab_starred",
-                        onClick = { onSelectTab(PulseTab.STARRED) },
-                        selectedAccent = palette.amber,
-                        compact = true,
-                        modifier = Modifier.weight(1f)
-                    )
                 } else {
                     InboxSegmentButton(
                         selected = selectedTab == PulseTab.FEED,
@@ -1917,16 +1921,6 @@ fun InboxModeSwitcher(
                         testTag = "nav_tab_feed",
                         onClick = { onSelectTab(PulseTab.FEED) },
                         priorityWaiting = hasPriorityWaiting,
-                        modifier = Modifier.weight(1f)
-                    )
-                    InboxSegmentButton(
-                        selected = selectedTab == PulseTab.STARRED,
-                        label = stringResource(R.string.tab_starred),
-                        badgeCount = starredCount,
-                        icon = if (selectedTab == PulseTab.STARRED) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                        testTag = "nav_tab_starred",
-                        onClick = { onSelectTab(PulseTab.STARRED) },
-                        selectedAccent = palette.amber,
                         modifier = Modifier.weight(1f)
                     )
                 }

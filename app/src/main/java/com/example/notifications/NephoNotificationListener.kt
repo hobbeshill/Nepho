@@ -56,20 +56,22 @@ internal class ExtractedActionHandles(
     val fallbackReplyPendingIntent: PendingIntent?,
     val fallbackReplyLabel: String?,
     val secondaryActionIntents: LinkedHashMap<String, PendingIntent>,
-    val secondaryLabels: List<String>
+    val secondaryLabels: List<String>,
+    val deletePendingIntent: PendingIntent?
 ) {
     val canReply: Boolean
         get() = replyPendingIntent != null && !replyRemoteInputs.isNullOrEmpty()
 
     fun toNativeReplyHandle(): NativeReplyHandle? =
-        if (canReply || secondaryActionIntents.isNotEmpty() || fallbackReplyPendingIntent != null) {
+        if (canReply || secondaryActionIntents.isNotEmpty() || fallbackReplyPendingIntent != null || deletePendingIntent != null) {
             NativeReplyHandle(
                 replyPendingIntent = replyPendingIntent,
                 frameworkRemoteInputs = replyRemoteInputs,
                 secondaryActionIntents = secondaryActionIntents,
                 isSelfBroadcast = false,
                 fallbackReplyPendingIntent = fallbackReplyPendingIntent,
-                fallbackReplyLabel = fallbackReplyLabel
+                fallbackReplyLabel = fallbackReplyLabel,
+                deletePendingIntent = deletePendingIntent
             )
         } else {
             null
@@ -91,6 +93,7 @@ internal fun extractActionHandles(notification: Notification): ExtractedActionHa
     var replyRemoteInputs: Array<android.app.RemoteInput>? = null
     var fallbackReplyPendingIntent: PendingIntent? = null
     var fallbackReplyLabel: String? = null
+    var deletePendingIntent: PendingIntent? = null
     val secondaryActionIntents = LinkedHashMap<String, PendingIntent>()
     val secondaryLabels = mutableListOf<String>()
 
@@ -105,6 +108,11 @@ internal fun extractActionHandles(notification: Notification): ExtractedActionHa
             }
         } else if (remoteInputs.isNullOrEmpty() && action.actionIntent != null) {
             val label = action.title?.toString()?.trim().orEmpty()
+            if (deletePendingIntent == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                action.semanticAction == Notification.Action.SEMANTIC_ACTION_DELETE
+            ) {
+                deletePendingIntent = action.actionIntent
+            }
             if (label.isNotEmpty() && !secondaryActionIntents.containsKey(label)) {
                 secondaryActionIntents[label] = action.actionIntent
                 secondaryLabels.add(label)
@@ -122,7 +130,8 @@ internal fun extractActionHandles(notification: Notification): ExtractedActionHa
         fallbackReplyPendingIntent = fallbackReplyPendingIntent,
         fallbackReplyLabel = fallbackReplyLabel,
         secondaryActionIntents = secondaryActionIntents,
-        secondaryLabels = secondaryLabels
+        secondaryLabels = secondaryLabels,
+        deletePendingIntent = deletePendingIntent
     )
 }
 
@@ -293,8 +302,14 @@ class NephoNotificationListener : NotificationListenerService() {
             when {
                 reason in NEPHO_SHADE_DISMISS_REASONS -> {
                     val existing = repository.getNotificationByKey(nephoKey)
-                    val synced = repository.syncDismissalFromSystem(key = nephoKey)
-                    if (synced && existing != null) {
+                    val result = if (reason == REASON_SNOOZED) {
+                        repository.syncDismissalFromSystem(key = nephoKey)
+                        null
+                    } else {
+                        repository.deleteFromSourceAndDismiss(nephoKey)
+                    }
+                    showSourceDeletionResult(applicationContext, result)
+                    if (result != null && existing != null) {
                         repository.recordCaptureDiagnostic(
                             packageName = existing.packageName,
                             appLabel = existing.appLabel,
@@ -408,8 +423,9 @@ class NephoNotificationListener : NotificationListenerService() {
     ) {
         val notification = sbn.notification ?: return
         val threadId = pulseThreadId(packageName, title)
-        extractActionHandles(notification).toNativeReplyHandle()?.let { handle ->
-            repository.registerNativeActionHandle(key = sbn.key, handle = handle)
+        val sourceHandle = extractActionHandles(notification).toNativeReplyHandle()
+        repository.registerNativeActionHandle(key = sbn.key, handle = sourceHandle)
+        sourceHandle?.let { handle ->
             repository.registerThreadActionHandle(threadId = threadId, handle = handle)
         }
         repository.registerContentIntent(sbn.key, notification.contentIntent)
@@ -626,8 +642,9 @@ class NephoNotificationListener : NotificationListenerService() {
         val localNotificationId = (sbn.key.hashCode() and 0x7FFFFFFF).coerceAtLeast(1000)
         val threadId = pulseThreadId(sbn.packageName, finalTitle)
 
-        actionHandles.toNativeReplyHandle()?.let { handle ->
-            repository.registerNativeActionHandle(key = sbn.key, handle = handle)
+        val sourceHandle = actionHandles.toNativeReplyHandle()
+        repository.registerNativeActionHandle(key = sbn.key, handle = sourceHandle)
+        sourceHandle?.let { handle ->
             repository.registerThreadActionHandle(threadId = threadId, handle = handle)
         }
         repository.registerContentIntent(sbn.key, notification.contentIntent)

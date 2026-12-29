@@ -1,17 +1,26 @@
 package com.example
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Process
+import androidx.work.testing.WorkManagerTestInitHelper
 import android.service.notification.StatusBarNotification
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.PulseRepository
 import com.example.data.SupportedApp
+import com.example.data.pulseThreadId
 import com.example.notifications.NephoNotificationListener
+import com.example.notifications.LocalPulseNotifier
+import com.example.ui.PulseViewModel
+import com.example.widget.NephoUnreadWidgetProvider
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,6 +39,107 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ThreadOpenRecoveryTest {
+
+    @Test
+    fun `missing selected message reports that its source link is unavailable`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        val viewModel = PulseViewModel(context)
+        val event = async(start = CoroutineStart.UNDISPATCHED) { viewModel.snackbarEvents.first() }
+        viewModel.openSourceApp(null)
+        assertEquals(context.getString(R.string.source_message_unavailable), event.await().message)
+        assertEquals(null, shadowOf(context).nextStartedActivity)
+    }
+
+    @Test
+    fun `Nepho alerts and reminders retain the originating message key`() {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val repo = PulseRepository.getInstance(context)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        LocalPulseNotifier.postInteractiveLocalNotification(
+            context, repo, "alert-key", 7310, SupportedApp.GMAIL.packageName,
+            "Gmail", "Alex", "Message", false, emptyList(), registerLocalFallbackHandle = false
+        )
+        val alert = shadowOf(manager).getNotification(7310)
+        alert.contentIntent.send()
+        val alertIntent = shadowOf(context).nextStartedActivity
+        assertEquals("alert-key", alertIntent.getStringExtra(NephoUnreadWidgetProvider.EXTRA_WIDGET_MESSAGE_KEY))
+        assertEquals(pulseThreadId(SupportedApp.GMAIL.packageName, "Alex"), alertIntent.getStringExtra(NephoUnreadWidgetProvider.EXTRA_WIDGET_THREAD_ID))
+
+        LocalPulseNotifier.postReminderNotification(
+            context, 7311, "reminder-key", SupportedApp.GMAIL.packageName,
+            "Gmail", "Alex", "Message", null
+        )
+        val reminder = shadowOf(manager).getNotification(7311)
+        reminder.contentIntent.send()
+        val reminderIntent = shadowOf(context).nextStartedActivity
+        assertEquals("reminder-key", reminderIntent.getStringExtra(NephoUnreadWidgetProvider.EXTRA_WIDGET_MESSAGE_KEY))
+    }
+
+    @Test
+    fun `opening an older message uses its own source intent not the newer thread intent`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        val repo = PulseRepository.getInstance(context)
+        repo.resetSession()
+        val now = System.currentTimeMillis()
+        repo.ingestNotification(
+            "older", 7302, SupportedApp.GMAIL.packageName, "Gmail", "Alex", "Older", now,
+            false, emptyList(), "LISTENER"
+        )
+        val olderIntent = PendingIntent.getActivity(
+            context, 7302, Intent(context, MainActivity::class.java).setAction("open.older"),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val newerIntent = PendingIntent.getActivity(
+            context, 7303, Intent(context, MainActivity::class.java).setAction("open.newer"),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        repo.registerContentIntent("older", olderIntent)
+        repo.registerThreadContentIntent(pulseThreadId(SupportedApp.GMAIL.packageName, "Alex"), newerIntent)
+        try {
+            assertTrue(repo.openSourceConversationAndClear("older"))
+            assertEquals("open.older", shadowOf(context).nextStartedActivity.action)
+            assertTrue(repo.getNotificationByKey("older")!!.isDismissed)
+        } finally {
+            repo.resetSession()
+        }
+    }
+
+    @Test
+    fun `missing or expired source intent never opens another thread message`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        val repo = PulseRepository.getInstance(context)
+        repo.resetSession()
+        repo.ingestNotification(
+            "missing", 7304, SupportedApp.GMAIL.packageName, "Gmail", "Alex", "Message",
+            System.currentTimeMillis(), false, emptyList(), "LISTENER"
+        )
+        val otherIntent = PendingIntent.getActivity(
+            context, 7305, Intent(context, MainActivity::class.java).setAction("open.other"),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        repo.registerThreadContentIntent(pulseThreadId(SupportedApp.GMAIL.packageName, "Alex"), otherIntent)
+        try {
+            assertFalse(repo.openSourceConversationAndClear("missing"))
+            assertEquals(null, shadowOf(context).nextStartedActivity)
+            assertFalse(repo.getNotificationByKey("missing")!!.isDismissed)
+
+            val expired = PendingIntent.getActivity(
+                context, 7306, Intent(context, MainActivity::class.java).setAction("open.expired"),
+                PendingIntent.FLAG_IMMUTABLE
+            )
+            expired.cancel()
+            repo.registerContentIntent("missing", expired)
+            assertFalse(repo.openSourceConversationAndClear("missing"))
+            assertEquals(null, shadowOf(context).nextStartedActivity)
+            assertFalse(repo.getNotificationByKey("missing")!!.isDismissed)
+        } finally {
+            repo.resetSession()
+        }
+    }
 
     @Test
     fun `catch-up restores the open-thread handle for an already-captured active notification`() = runBlocking {

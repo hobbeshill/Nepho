@@ -241,8 +241,12 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return
         val threadId = intent.getStringExtra(NephoUnreadWidgetProvider.EXTRA_WIDGET_THREAD_ID)
         if (!threadId.isNullOrBlank()) {
-            viewModel.openThreadFromWidget(threadId)
+            viewModel.openThreadFromWidget(
+                threadId,
+                intent.getStringExtra(NephoUnreadWidgetProvider.EXTRA_WIDGET_MESSAGE_KEY)
+            )
             intent.removeExtra(NephoUnreadWidgetProvider.EXTRA_WIDGET_THREAD_ID)
+            intent.removeExtra(NephoUnreadWidgetProvider.EXTRA_WIDGET_MESSAGE_KEY)
             return
         }
         val appPackage = intent.getStringExtra(NephoUnreadWidgetProvider.EXTRA_WIDGET_APP_PACKAGE)

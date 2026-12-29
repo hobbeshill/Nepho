@@ -98,14 +98,23 @@ fun isDeleteActionLabel(label: String): Boolean {
         normalized.startsWith("trash ")
 }
 
+fun isSaveMessageActionLabel(label: String): Boolean {
+    val normalized = label.trim().lowercase()
+    return normalized == "star" || normalized == "unstar" ||
+        normalized == "save" || normalized == "unsave" ||
+        normalized == "save for later" || normalized == "save message" ||
+        normalized == "star message" || normalized == "unstar message"
+}
+
 /**
  * For email apps, reorders captured secondary actions so delete-style actions come first
  * (ahead of Archive). Other apps keep their original captured order.
  */
 fun orderSecondaryActionsForApp(packageName: String, actions: List<String>): List<String> {
-    if (!isEmailAppPackage(packageName) || actions.size < 2) return actions
-    val (deleteActions, otherActions) = actions.partition { isDeleteActionLabel(it) }
-    return if (deleteActions.isEmpty()) actions else deleteActions + otherActions
+    val visibleActions = actions.filterNot(::isSaveMessageActionLabel)
+    if (!isEmailAppPackage(packageName) || visibleActions.size < 2) return visibleActions
+    val (deleteActions, otherActions) = visibleActions.partition { isDeleteActionLabel(it) }
+    return if (deleteActions.isEmpty()) visibleActions else deleteActions + otherActions
 }
 
 data class ExtractedLinkItem(

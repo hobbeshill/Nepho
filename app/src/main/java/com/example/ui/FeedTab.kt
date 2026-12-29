@@ -712,29 +712,17 @@ internal fun SwipeableNotificationCard(
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
-    val currentStarred by rememberUpdatedState(item.isStarred)
     val currentOnSwipeDismiss by rememberUpdatedState(onSwipeDismiss)
-    val currentOnSwipeStarBlocked by rememberUpdatedState(onSwipeStarBlocked)
-    val currentOnSwipeToggleStar by rememberUpdatedState(onSwipeToggleStar)
 
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { targetValue ->
             when (targetValue) {
                 SwipeToDismissBoxValue.StartToEnd -> {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    if (currentStarred) {
-                        currentOnSwipeStarBlocked()
-                        false
-                    } else {
-                        currentOnSwipeDismiss()
-                        true
-                    }
+                    currentOnSwipeDismiss()
+                    true
                 }
-                SwipeToDismissBoxValue.EndToStart -> {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    currentOnSwipeToggleStar()
-                    false
-                }
+                SwipeToDismissBoxValue.EndToStart -> false
                 SwipeToDismissBoxValue.Settled -> true
             }
         }
@@ -742,6 +730,7 @@ internal fun SwipeableNotificationCard(
 
     SwipeToDismissBox(
         state = dismissState,
+        enableDismissFromEndToStart = false,
         modifier = modifier
             .fillMaxWidth()
             .testTag("swipe_box_${item.key}"),
@@ -751,15 +740,11 @@ internal fun SwipeableNotificationCard(
             val isSwipeLeft = direction == SwipeToDismissBoxValue.EndToStart
 
             val bgColor = when {
-                isSwipeRight && item.isStarred -> AmberSignalContainer
                 isSwipeRight -> CrimsonErrorContainer
-                isSwipeLeft -> AmberSignalContainer
                 else -> MidnightSurface
             }
             val borderColor = when {
-                isSwipeRight && item.isStarred -> AmberSignal.copy(alpha = 0.45f)
                 isSwipeRight -> CrimsonError.copy(alpha = 0.45f)
-                isSwipeLeft -> AmberSignal.copy(alpha = 0.45f)
                 else -> BorderHairline
             }
 
@@ -777,13 +762,9 @@ internal fun SwipeableNotificationCard(
                     horizontalArrangement = if (isSwipeLeft) Arrangement.End else Arrangement.Start
                 ) {
                     if (isSwipeRight) {
-                        val icon = if (item.isStarred) Icons.Outlined.Shield else Icons.Outlined.DeleteSweep
-                        val tint = if (item.isStarred) AmberSignal else CrimsonError
-                        val label = if (item.isStarred) {
-                            stringResource(R.string.swipe_label_protected)
-                        } else {
-                            stringResource(R.string.swipe_label_dismiss)
-                        }
+                        val icon = Icons.Outlined.DeleteSweep
+                        val tint = CrimsonError
+                        val label = stringResource(R.string.swipe_label_dismiss)
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
@@ -795,25 +776,6 @@ internal fun SwipeableNotificationCard(
                             text = label,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = tint
-                        )
-                    } else if (isSwipeLeft) {
-                        val icon = if (item.isStarred) Icons.Outlined.StarBorder else Icons.Filled.Star
-                        val label = if (item.isStarred) {
-                            stringResource(R.string.swipe_label_unstar)
-                        } else {
-                            stringResource(R.string.swipe_label_star)
-                        }
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = AmberSignal
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = AmberSignal,
-                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -953,22 +915,6 @@ private fun NotificationFeedCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (!palette.isCalmMode) {
                             IconButton(
-                                onClick = onToggleStar,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("star_button_${item.key}")
-                            ) {
-                                Icon(
-                                    imageVector = if (item.isStarred) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                                    contentDescription = if (item.isStarred) {
-                                        stringResource(R.string.action_unstar_message)
-                                    } else {
-                                        stringResource(R.string.action_star_message)
-                                    },
-                                    tint = if (item.isStarred) AmberSignal else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            IconButton(
                                 onClick = onOpenReminderDialog,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
@@ -1001,7 +947,7 @@ private fun NotificationFeedCard(
                     }
                 }
 
-                if (item.isStarred || item.reminderAt != null) {
+                if (item.reminderAt != null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1009,32 +955,6 @@ private fun NotificationFeedCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (item.isStarred) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = AmberSignalContainer,
-                                modifier = Modifier.testTag("starred_badge_${item.key}")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Star,
-                                        contentDescription = null,
-                                        tint = AmberSignal,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.badge_starred_protected),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = AmberSignal
-                                    )
-                                }
-                            }
-                        }
-
                         if (item.reminderAt != null) {
                             val notePart = item.reminderNote?.let { " • $it" }.orEmpty()
                             Surface(

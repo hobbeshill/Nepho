@@ -246,7 +246,7 @@ internal fun buildThreadTimeline(threadItems: List<PulseNotificationItem>): List
 fun ThreadPopupDialog(
     threadItems: List<PulseNotificationItem>,
     onDismissRequest: () -> Unit,
-    onOpenApp: (PulseNotificationItem) -> Unit,
+    onOpenApp: (PulseNotificationItem?) -> Unit,
     onToggleStar: (String) -> Unit,
     onOpenReminderDialog: (PulseNotificationItem) -> Unit,
     shouldDirectShareGif: Boolean,
@@ -260,7 +260,8 @@ fun ThreadPopupDialog(
     isPriorityContact: Boolean = false,
     onTogglePriority: (() -> Unit)? = null,
     isAppPriority: Boolean = false,
-    onToggleAppPriority: (() -> Unit)? = null
+    onToggleAppPriority: (() -> Unit)? = null,
+    sourceItem: PulseNotificationItem? = null
 ) {
     if (threadItems.isEmpty()) return
     val latest = threadItems.last()
@@ -357,7 +358,7 @@ fun ThreadPopupDialog(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .clickable { onOpenApp(latest) }
+                                    .clickable { onOpenApp(sourceItem) }
                                     .testTag("thread_open_app")
                             ) {
                                 Text(
@@ -367,7 +368,7 @@ fun ThreadPopupDialog(
                                 )
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                    contentDescription = stringResource(R.string.action_open_app, latest.appLabel),
+                                    contentDescription = stringResource(R.string.action_open_source_message, latest.appLabel),
                                     tint = app.accentColor,
                                     modifier = Modifier.size(12.dp)
                                 )
@@ -897,22 +898,6 @@ fun ThreadPopupDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = { onToggleStar(latest.key) },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("thread_star_button")
-                    ) {
-                        Icon(
-                            imageVector = if (latest.isStarred) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                            contentDescription = if (latest.isStarred) {
-                                stringResource(R.string.action_unstar_message)
-                            } else {
-                                stringResource(R.string.action_star_message)
-                            },
-                            tint = if (latest.isStarred) AmberSignal else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                     IconButton(
                         onClick = { onOpenReminderDialog(latest) },
                         modifier = Modifier

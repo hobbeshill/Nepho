@@ -50,4 +50,15 @@ class EmailActionOrderTest {
             )
         )
     }
+
+    @Test
+    fun `message save actions are not offered`() {
+        assertEquals(
+            listOf("Reply", "Delete"),
+            orderSecondaryActionsForApp(
+                SupportedApp.MESSAGES.packageName,
+                listOf("Star", "Save message", "Reply", "Delete", "Unstar")
+            )
+        )
+    }
 }

@@ -10,6 +10,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
@@ -21,12 +24,26 @@ import com.example.data.NativeReplyHandle
 import com.example.data.PriorityShieldPolicy
 import com.example.data.PulseJsonCodec
 import com.example.data.PulseRepository
+import com.example.data.SourceDeletionResult
 import com.example.data.isNativeReplyActionLabel
+import com.example.data.isSaveMessageActionLabel
 import com.example.data.pulseThreadId
 import com.example.widget.NephoUnreadWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+
+internal fun showSourceDeletionResult(context: Context, result: SourceDeletionResult?) {
+    if (result == null) return
+    Handler(Looper.getMainLooper()).post {
+        val message = if (result == SourceDeletionResult.REQUESTED) {
+            context.getString(R.string.source_delete_requested)
+        } else {
+            context.getString(R.string.source_delete_fallback, 1)
+        }
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    }
+}
 
 object LocalPulseNotifier {
     const val CHANNEL_ID = "nepho_stream"
@@ -98,6 +115,7 @@ object LocalPulseNotifier {
     private fun buildOpenThreadIntent(
         context: Context,
         notificationId: Int,
+        key: String,
         packageName: String,
         title: String
     ): PendingIntent = PendingIntent.getActivity(
@@ -109,6 +127,7 @@ object LocalPulseNotifier {
                 NephoUnreadWidgetProvider.EXTRA_WIDGET_THREAD_ID,
                 pulseThreadId(packageName, title)
             )
+            putExtra(NephoUnreadWidgetProvider.EXTRA_WIDGET_MESSAGE_KEY, key)
         },
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
@@ -116,6 +135,7 @@ object LocalPulseNotifier {
     fun postReminderNotification(
         context: Context,
         notificationId: Int,
+        key: String,
         packageName: String,
         appLabel: String,
         title: String,
@@ -128,6 +148,7 @@ object LocalPulseNotifier {
         val openAppIntent = buildOpenThreadIntent(
             context = context,
             notificationId = notificationId,
+            key = key,
             packageName = packageName,
             title = title
         )
@@ -178,6 +199,7 @@ object LocalPulseNotifier {
         val openAppIntent = buildOpenThreadIntent(
             context = context,
             notificationId = notificationId,
+            key = key,
             packageName = packageName,
             title = title
         )
@@ -204,7 +226,7 @@ object LocalPulseNotifier {
         )
 
         val secondaryIntents = LinkedHashMap<String, PendingIntent>()
-        secondaryActions.take(4).forEachIndexed { idx, label ->
+        secondaryActions.filterNot(::isSaveMessageActionLabel).take(4).forEachIndexed { idx, label ->
             val secIntent = Intent(context, PulseActionReceiver::class.java).apply {
                 action = PulseActionReceiver.ACTION_SECONDARY
                 putExtra(PulseActionReceiver.EXTRA_KEY, key)
@@ -229,18 +251,6 @@ object LocalPulseNotifier {
             context,
             notificationId * 10 + 4,
             dismissIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val starIntent = Intent(context, PulseActionReceiver::class.java).apply {
-            action = PulseActionReceiver.ACTION_STAR
-            putExtra(PulseActionReceiver.EXTRA_KEY, key)
-            putExtra(PulseActionReceiver.EXTRA_NOTIFICATION_ID, notificationId)
-        }
-        val starPendingIntent = PendingIntent.getBroadcast(
-            context,
-            notificationId * 10 + 5,
-            starIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -299,7 +309,7 @@ object LocalPulseNotifier {
             .apply { if (coalesceDecision.silent) setSilent(true) }
 
         // Mirror the actions Nepho offers in-app: Reply (RemoteInput or source app's native
-        // Reply action such as Gmail), the source app's other actions, Dismiss, and Star.
+        // Reply action such as Gmail), the source app's other actions, and Dismiss.
         var actionSlots = 3
         var promotedReplyLabel: String? = null
         if (canReply) {
@@ -347,15 +357,6 @@ object LocalPulseNotifier {
             builder.addAction(0, context.getString(R.string.action_dismiss), dismissPendingIntent)
             actionSlots--
         }
-        if (actionSlots > 0) {
-            val starLabel = if (isStarred) {
-                context.getString(R.string.action_unstar_message)
-            } else {
-                context.getString(R.string.action_star_message)
-            }
-            builder.addAction(0, starLabel, starPendingIntent)
-        }
-
         try {
             NotificationManagerCompat.from(context).notify(notificationId, builder.build())
         } catch (_: SecurityException) {
@@ -434,7 +435,11 @@ class PulseActionReceiver : BroadcastReceiver() {
             }
             ACTION_SECONDARY -> {
                 val label = actionLabel ?: "Mark Read"
-                repository.executeSecondaryAction(key, label, fromShadeReceiver = true)
+                if (repository.isSourceDeleteAction(key, label)) {
+                    showSourceDeletionResult(context, repository.deleteFromSourceAndDismiss(key))
+                } else if (!isSaveMessageActionLabel(label)) {
+                    repository.executeSecondaryAction(key, label, fromShadeReceiver = true)
+                }
                 if (notificationId != -1) {
                     NotificationManagerCompat.from(context).cancel(notificationId)
                 }
@@ -449,11 +454,12 @@ class PulseActionReceiver : BroadcastReceiver() {
                 }
             }
             ACTION_DISMISS -> {
-                val synced = repository.syncDismissalFromSystem(key)
+                val result = repository.deleteFromSourceAndDismiss(key)
+                showSourceDeletionResult(context, result)
                 if (notificationId != -1) {
                     NotificationManagerCompat.from(context).cancel(notificationId)
                 }
-                if (synced && existing != null) {
+                if (result != null && existing != null) {
                     repository.recordCaptureDiagnostic(
                         packageName = existing.packageName,
                         appLabel = existing.appLabel,
@@ -464,54 +470,15 @@ class PulseActionReceiver : BroadcastReceiver() {
                 }
             }
             ACTION_SWIPE_DISMISS -> {
-                val synced = repository.syncDismissalFromSystem(key)
-                if (synced && existing != null) {
+                val result = repository.deleteFromSourceAndDismiss(key)
+                showSourceDeletionResult(context, result)
+                if (result != null && existing != null) {
                     repository.recordCaptureDiagnostic(
                         packageName = existing.packageName,
                         appLabel = existing.appLabel,
                         titlePreview = existing.title,
                         outcome = CaptureOutcome.SYNCED_REMOVAL,
                         detail = "Dismissed in Nepho to match shade swipe/clear."
-                    )
-                }
-            }
-            ACTION_STAR -> {
-                val nextStarred = repository.toggleNotificationStar(key)
-                if (existing != null && !existing.isDismissed && notificationId != -1) {
-                    val priorityPrefs = repository.sessionPreferences.getPriorityShieldPrefs()
-                    val isPriority = PriorityShieldPolicy.isPriorityApp(
-                        packageName = existing.packageName,
-                        priorityAppPackages = priorityPrefs.priorityAppPackages
-                    ) || PriorityShieldPolicy.isPriorityMessage(
-                        packageName = existing.packageName,
-                        title = existing.title,
-                        body = existing.body,
-                        contacts = priorityPrefs.contacts,
-                        sourceChannel = existing.sourceChannel
-                    )
-                    val decodedActions = PulseJsonCodec.decodeStringList(existing.secondaryActionsJson)
-                    val fallbackLabel = decodedActions.firstOrNull(::isNativeReplyActionLabel)
-                    val fallbackIntent = repository.getNativeReplyActionIntent(
-                        key = key,
-                        threadId = pulseThreadId(existing.packageName, existing.title)
-                    )
-                    LocalPulseNotifier.postInteractiveLocalNotification(
-                        context = context,
-                        repository = repository,
-                        key = key,
-                        notificationId = notificationId,
-                        packageName = existing.packageName,
-                        appLabel = existing.appLabel,
-                        title = existing.title,
-                        body = existing.body,
-                        canReply = existing.canReply,
-                        secondaryActions = decodedActions,
-                        registerLocalFallbackHandle = false,
-                        isStarred = nextStarred,
-                        onlyAlertOnce = true,
-                        isPriority = isPriority,
-                        fallbackReplyActionLabel = fallbackLabel,
-                        fallbackReplyPendingIntent = fallbackIntent
                     )
                 }
             }

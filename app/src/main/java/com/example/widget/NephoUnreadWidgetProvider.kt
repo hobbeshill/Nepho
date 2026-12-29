@@ -73,6 +73,7 @@ class NephoUnreadWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val EXTRA_WIDGET_THREAD_ID = "com.example.widget.EXTRA_THREAD_ID"
+        const val EXTRA_WIDGET_MESSAGE_KEY = "com.example.widget.EXTRA_MESSAGE_KEY"
         const val EXTRA_WIDGET_APP_PACKAGE = "com.example.widget.EXTRA_APP_PACKAGE"
         const val EXTRA_WIDGET_APP_LABEL = "com.example.widget.EXTRA_APP_LABEL"
         const val EXTRA_WIDGET_UNREAD_ONLY = "com.example.widget.EXTRA_UNREAD_ONLY"
@@ -306,6 +307,7 @@ class NephoUnreadWidgetProvider : AppWidgetProvider() {
                                 requestCode = REQ_ROW_BASE + index
                             ) {
                                 putExtra(EXTRA_WIDGET_THREAD_ID, alert.threadId)
+                                putExtra(EXTRA_WIDGET_MESSAGE_KEY, alert.key)
                             }
                         )
                     } else {

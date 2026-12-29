@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
 data class NativeReplyHandle(
@@ -40,7 +42,8 @@ data class NativeReplyHandle(
     val secondaryActionIntents: Map<String, PendingIntent> = emptyMap(),
     val isSelfBroadcast: Boolean = false,
     val fallbackReplyPendingIntent: PendingIntent? = null,
-    val fallbackReplyLabel: String? = null
+    val fallbackReplyLabel: String? = null,
+    val deletePendingIntent: PendingIntent? = null
 )
 
 class PulseRepository private constructor(
@@ -53,6 +56,7 @@ class PulseRepository private constructor(
     private val contentIntentMap = ConcurrentHashMap<String, PendingIntent>()
     private val threadContentIntentMap = ConcurrentHashMap<String, PendingIntent>()
     private val retentionCutoffTicker = MutableStateFlow(computeRetentionCutoff())
+    private val sourceDeletionMutex = Mutex()
 
     fun registerContentIntent(key: String, intent: PendingIntent?) {
         if (intent != null) contentIntentMap[key] = intent else contentIntentMap.remove(key)
@@ -98,7 +102,7 @@ class PulseRepository private constructor(
         }
     }
 
-    /** Opens the original conversation, never an unrelated app home screen. */
+    /** Opens a source notification link, with an optional conversation fallback for reply flows. */
     fun openSourceConversation(key: String, threadId: String? = null): Boolean {
         val directIntent = contentIntentMap[key]
         if (directIntent != null) {
@@ -116,12 +120,10 @@ class PulseRepository private constructor(
     }
 
     /**
-     * Opens the original conversation and clears the notification from Nepho once acted upon.
+     * Opens only this notification's source-provided link and clears it once dispatched.
      */
     suspend fun openSourceConversationAndClear(key: String): Boolean {
-        val existing = dao.getByKey(key)
-        val threadId = existing?.let { pulseThreadId(it.packageName, it.title) }
-        val opened = openSourceConversation(key, threadId)
+        val opened = openSourceConversation(key)
         if (opened) {
             dismissNotification(key)
         }
@@ -149,12 +151,19 @@ class PulseRepository private constructor(
         }
     }
 
-    fun registerNativeActionHandle(key: String, handle: NativeReplyHandle) {
-        actionHandleMap[key] = handle
+    fun registerNativeActionHandle(key: String, handle: NativeReplyHandle?) {
+        if (handle == null) actionHandleMap.remove(key) else actionHandleMap[key] = handle
     }
 
     fun registerThreadActionHandle(threadId: String, handle: NativeReplyHandle) {
         threadActionHandleMap[threadId] = handle
+    }
+
+    fun isSourceDeleteAction(key: String, label: String): Boolean {
+        if (isDeleteActionLabel(label)) return true
+        val handle = actionHandleMap[key]?.takeUnless { it.isSelfBroadcast } ?: return false
+        return handle.deletePendingIntent != null &&
+            handle.secondaryActionIntents[label] == handle.deletePendingIntent
     }
 
     fun getNativeReplyActionIntent(key: String, threadId: String? = null): PendingIntent? {
@@ -869,6 +878,32 @@ class PulseRepository private constructor(
     }
 
     /**
+     * Requests deletion only through this notification's own source action. A thread-level
+     * handle may refer to a different message, and a local fallback would call Nepho itself.
+     */
+    suspend fun deleteFromSourceAndDismiss(key: String): SourceDeletionResult? = sourceDeletionMutex.withLock {
+        val existing = dao.getByKey(key) ?: return null
+        if (existing.isDismissed) return null
+        val handle = actionHandleMap[key]
+        val sourceHandle = handle?.takeUnless { it.isSelfBroadcast }
+        val deleteIntent = sourceHandle?.deletePendingIntent
+            ?: sourceHandle?.secondaryActionIntents?.entries
+                ?.firstOrNull { isDeleteActionLabel(it.key) }?.value
+        val result = when {
+            deleteIntent == null -> SourceDeletionResult.NOT_AVAILABLE
+            sendPendingIntentSafely(deleteIntent) -> SourceDeletionResult.REQUESTED
+            else -> SourceDeletionResult.FAILED
+        }
+        dismissNotification(key)
+        result
+    }
+
+    suspend fun deletePackageFromSourceAndDismiss(packageName: String): List<SourceDeletionResult> =
+        dao.getAllActiveNotificationsSnapshot()
+            .filter { it.packageName == packageName && it.sourceChannel != SOURCE_CHANNEL_FILTERED }
+            .mapNotNull { deleteFromSourceAndDismiss(it.key) }
+
+    /**
      * Dismisses a single notification while keeping in-memory reply and conversation intents
      * alive until the next 24h purge or session reset so tapping Undo restores full functionality.
      */
@@ -1142,6 +1177,12 @@ data class UndoDismissBatch(
     val keptStarredCount: Int = 0
 )
 
+enum class SourceDeletionResult {
+    REQUESTED,
+    NOT_AVAILABLE,
+    FAILED
+}
+
 private fun PulseNotificationEntity.toDomain(): PulseNotificationItem =
     PulseNotificationItem(
         key = key,
@@ -1154,7 +1195,8 @@ private fun PulseNotificationEntity.toDomain(): PulseNotificationItem =
         isRead = isRead,
         isDismissed = isDismissed,
         canReply = canReply,
-        secondaryActions = PulseJsonCodec.decodeStringList(secondaryActionsJson),
+        secondaryActions = PulseJsonCodec.decodeStringList(secondaryActionsJson)
+            .filterNot(::isSaveMessageActionLabel),
         replies = PulseJsonCodec.decodeReplies(repliesJson),
         urls = PulseJsonCodec.decodeStringList(urlsJson),
         imageUri = imageUri,
