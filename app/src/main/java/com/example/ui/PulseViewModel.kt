@@ -1317,7 +1317,7 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             repository.sessionPreferences.setLocalAlertsEnabled(granted)
         }
         if (granted) {
-            emitSnackbar("Nepho shade alerts enabled.")
+            emitSnackbar("Nepho notifications allowed.")
         }
     }
 

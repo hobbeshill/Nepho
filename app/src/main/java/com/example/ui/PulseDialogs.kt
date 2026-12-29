@@ -381,14 +381,32 @@ fun ShadePreferencesDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "App Interception & Shade Rules",
+                text = stringResource(R.string.shade_prefs_title),
                 style = MaterialTheme.typography.titleLarge
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = stringResource(R.string.shade_prefs_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = stringResource(R.string.shade_prefs_choices),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = stringResource(R.string.shade_prefs_quiet_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = stringResource(R.string.shade_prefs_android_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -407,7 +425,7 @@ fun ShadePreferencesDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Allow notifications to see Nepho Alerts in shade",
+                                text = stringResource(R.string.shade_prefs_allow_alerts),
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f)
                             )
@@ -423,8 +441,8 @@ fun ShadePreferencesDialog(
                 }
 
                 ShadeModeRow(
-                    title = "Default for Other Apps",
-                    subtitle = "Newly observed apps start opted in",
+                    title = stringResource(R.string.shade_prefs_default_title),
+                    subtitle = stringResource(R.string.shade_prefs_default_subtitle),
                     isOptedIn = true,
                     showOptInSwitch = false,
                     onToggleOptedIn = {},
@@ -529,14 +547,17 @@ fun ShadePreferencesDialog(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .heightIn(max = 280.dp),
+                            .heightIn(max = 280.dp)
+                            .testTag("shade_prefs_app_list"),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(items = displayedApps, key = { it.packageName }) { pref ->
                             ShadeModeRow(
                                 title = pref.appLabel,
-                                subtitle = if (pref.isCoreApp) "Core app" else pref.packageName,
+                                subtitle = stringResource(
+                                    if (pref.isOptedIn) R.string.shade_prefs_managed
+                                    else R.string.shade_prefs_unmanaged
+                                ),
                                 isOptedIn = pref.isOptedIn,
                                 showOptInSwitch = true,
                                 onToggleOptedIn = { optedIn -> onSetAppOptedIn(pref.packageName, optedIn) },
@@ -581,6 +602,7 @@ private fun ShadeModeRow(
     onTogglePriority: ((Boolean) -> Unit)? = null
 ) {
     val palette = LocalNephoPalette.current
+    val manageSwitchDescription = stringResource(R.string.shade_prefs_manage_switch, title)
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -646,7 +668,7 @@ private fun ShadeModeRow(
                         checkedTrackColor = palette.accent
                     ),
                     modifier = Modifier
-                        .semantics { contentDescription = "Intercept $title notifications" }
+                        .semantics { contentDescription = manageSwitchDescription }
                         .testTag("opt_in_switch_$tagPrefix")
                 )
             }
@@ -702,21 +724,25 @@ private fun ShadeModeRow(
                     )
                 }
             }
-            if (isPriorityApp) {
-                Text(
-                    text = stringResource(R.string.shade_prefs_priority_active_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.emerald,
-                    modifier = Modifier.testTag("priority_app_label_$tagPrefix")
+            Text(
+                text = stringResource(
+                    when {
+                        isPriorityApp -> R.string.shade_prefs_priority_active_desc
+                        selectedMode == ShadeMode.BLOCKED -> R.string.shade_prefs_mode_block
+                        selectedMode == ShadeMode.NEPHO_ALERT -> R.string.shade_prefs_mode_alert
+                        else -> R.string.shade_prefs_mode_quiet
+                    }
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isPriorityApp) palette.emerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag(
+                    when {
+                        isPriorityApp -> "priority_app_label_$tagPrefix"
+                        selectedMode == ShadeMode.BLOCKED -> "blocked_label_$tagPrefix"
+                        else -> "mode_description_$tagPrefix"
+                    }
                 )
-            } else if (selectedMode == ShadeMode.BLOCKED) {
-                Text(
-                    text = "Blocked — notifications are cancelled and never reach the feed or shade",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.crimson,
-                    modifier = Modifier.testTag("blocked_label_$tagPrefix")
-                )
-            }
+            )
         } else {
             if (onTogglePriority != null) {
                 Row(
@@ -748,7 +774,7 @@ private fun ShadeModeRow(
                 text = if (isPriorityApp) {
                     stringResource(R.string.shade_prefs_priority_opted_out_desc)
                 } else {
-                    "Opted out — original app alerts pass through untouched"
+                    stringResource(R.string.shade_prefs_mode_unmanaged)
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = if (isPriorityApp) palette.emerald else MaterialTheme.colorScheme.onSurfaceVariant,

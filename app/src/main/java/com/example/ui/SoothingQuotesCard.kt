@@ -540,7 +540,7 @@ object SoothingQuotesCatalog {
             category = ReflectionCategory.CALM_NOTE
         ),
         SoothingQuote(
-            text = "Urgent people can still reach you through Priority Shield. Everything else can rest until you pull.",
+            text = "Priority people and apps can still alert you in Quiet mode. Check your Quiet inbox whenever you’re ready.",
             attribution = "Priority Calm",
             category = ReflectionCategory.CALM_NOTE
         ),

@@ -85,6 +85,7 @@ import com.example.ui.MinimizedInboxBar
 import com.example.ui.MinimizedMusicBar
 import com.example.ui.MusicServicePickerDialog
 import com.example.ui.NephoHeaderTitle
+import com.example.ui.OnboardingIntakeBanner
 import com.example.ui.PriorityShieldDialog
 import com.example.ui.PulseTab
 import com.example.ui.QuickAlarmDialog
@@ -114,6 +115,61 @@ import org.robolectric.annotation.Config
 class ChromeOsUiTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun `notification setup explains each permission and current quiet mode`() {
+        val access = mutableStateOf(false)
+        val alerts = mutableStateOf(false)
+        val prefs = mutableStateOf(PriorityShieldPrefs(enabled = true))
+        var accessOpened = false
+        var alertsRequested = false
+        var priorityOpened = false
+        var appsOpened = false
+
+        composeRule.setContent {
+            NephoTheme(calmPrefs = CalmVisualPrefs(animationPace = CalmAnimationPace.STILL)) {
+                LazyColumn {
+                    item {
+                        OnboardingIntakeBanner(
+                            isNotificationAccessGranted = access.value,
+                            hasNotificationPermission = alerts.value,
+                            onGrantNotificationAccess = { accessOpened = true },
+                            onOpenShadePreferences = { appsOpened = true },
+                            onEnableLocalAlerts = { alertsRequested = true },
+                            priorityShieldPrefs = prefs.value,
+                            onOpenPrioritySettings = { priorityOpened = true },
+                            onDismiss = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("grant_notification_access_button").performScrollTo().performClick()
+        composeRule.runOnIdle {
+            assertTrue(accessOpened)
+            access.value = true
+        }
+        composeRule.onNodeWithTag("enable_local_alerts_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("onboarding_quiet_status").assertTextContains("Quiet mode is on", substring = true)
+        composeRule.onNodeWithTag("onboarding_no_priority").assertExists()
+        composeRule.onNodeWithTag("banner_priority_settings_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("banner_shade_prefs_button").performScrollTo().performClick()
+        composeRule.runOnIdle {
+            assertTrue(alertsRequested)
+            assertTrue(priorityOpened)
+            assertTrue(appsOpened)
+            alerts.value = true
+            prefs.value = prefs.value.copy(priorityAppPackages = setOf("example.app"))
+        }
+        composeRule.onNodeWithTag("onboarding_no_priority").assertDoesNotExist()
+        composeRule.runOnIdle {
+            prefs.value = prefs.value.copy(enabled = false)
+        }
+        composeRule.onNodeWithTag("enable_local_alerts_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("onboarding_no_priority").assertDoesNotExist()
+        composeRule.onNodeWithTag("onboarding_quiet_status").assertTextContains("Quiet mode is off", substring = true)
+    }
 
     @Test
     fun `capture draft survives activity state restoration`() {
@@ -1598,12 +1654,13 @@ class ChromeOsUiTest {
             }
         }
 
-        composeRule.onNodeWithTag("shade_silent_default").assertIsSelected()
+        composeRule.onNodeWithTag("shade_silent_default").performScrollTo().assertIsSelected()
         composeRule.onNodeWithTag("shade_silent_default_selected", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("shade_alert_default").performClick().assertIsSelected()
         composeRule.onNodeWithTag("shade_alert_default_selected", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("shade_silent_default").assertIsNotSelected()
         composeRule.onNodeWithTag("shade_silent_default_selected", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("shade_prefs_app_list").performScrollTo()
         composeRule.onNodeWithTag("shade_silent_$packageName").assertIsSelected()
 
         composeRule.onNodeWithTag("shade_alert_$packageName").performScrollTo().performClick().assertIsSelected()

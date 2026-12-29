@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.AlarmAdd
@@ -47,7 +46,6 @@ import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
@@ -273,6 +271,8 @@ fun LazyListScope.feedSectionItems(
                     onGrantNotificationAccess = onOpenNotificationAccessSettings,
                     onOpenShadePreferences = onOpenShadePreferences,
                     onEnableLocalAlerts = onRequestNotificationPermission,
+                    priorityShieldPrefs = priorityShieldPrefs,
+                    onOpenPrioritySettings = onOpenPriorityDialog,
                     onDismiss = onDismissBanner
                 )
             }
@@ -361,12 +361,14 @@ fun LazyListScope.feedSectionItems(
 }
 
 @Composable
-private fun OnboardingIntakeBanner(
+internal fun OnboardingIntakeBanner(
     isNotificationAccessGranted: Boolean,
     hasNotificationPermission: Boolean,
     onGrantNotificationAccess: () -> Unit,
     onOpenShadePreferences: () -> Unit,
     onEnableLocalAlerts: () -> Unit,
+    priorityShieldPrefs: PriorityShieldPrefs,
+    onOpenPrioritySettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val accent = if (isNotificationAccessGranted) EmeraldOk else CyanPulse
@@ -451,72 +453,62 @@ private fun OnboardingIntakeBanner(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (!isNotificationAccessGranted) {
-                        Button(
-                            onClick = onGrantNotificationAccess,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("grant_notification_access_button"),
-                            colors = ButtonDefaults.buttonColors(containerColor = CyanPulse)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.NotificationsActive,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.banner_grant_access),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    } else {
-                        Button(
-                            onClick = onOpenShadePreferences,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("banner_shade_prefs_button"),
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldOk)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Tune,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.banner_shade_prefs),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                if (!isNotificationAccessGranted) {
+                    Button(
+                        onClick = onGrantNotificationAccess,
+                        modifier = Modifier.fillMaxWidth().testTag("grant_notification_access_button"),
+                        colors = ButtonDefaults.buttonColors(containerColor = CyanPulse)
+                    ) {
+                        Text(stringResource(R.string.banner_grant_access))
                     }
-
-                    if (isNotificationAccessGranted && !hasNotificationPermission) {
+                } else {
+                    Text(
+                        text = stringResource(
+                            if (hasNotificationPermission) R.string.banner_alerts_ready
+                            else R.string.banner_alerts_needed
+                        ),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (!hasNotificationPermission) {
                         OutlinedButton(
                             onClick = onEnableLocalAlerts,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("enable_local_alerts_button"),
+                            modifier = Modifier.fillMaxWidth().testTag("enable_local_alerts_button"),
                             border = BorderStroke(1.dp, BorderHairline)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.NotificationsActive,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = stringResource(R.string.banner_enable_alerts),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Text(stringResource(R.string.banner_enable_alerts))
                         }
+                    }
+                    Text(
+                        text = stringResource(
+                            if (priorityShieldPrefs.enabled) R.string.banner_quiet_on
+                            else R.string.banner_quiet_off
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.testTag("onboarding_quiet_status")
+                    )
+                    if (priorityShieldPrefs.enabled &&
+                        priorityShieldPrefs.contacts.isEmpty() &&
+                        priorityShieldPrefs.priorityAppPackages.isEmpty()
+                    ) {
+                        Text(
+                            text = stringResource(R.string.banner_no_priority),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.testTag("onboarding_no_priority")
+                        )
+                    }
+                    Button(
+                        onClick = onOpenPrioritySettings,
+                        modifier = Modifier.fillMaxWidth().testTag("banner_priority_settings_button"),
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldOk)
+                    ) {
+                        Text(stringResource(R.string.banner_priority_settings))
+                    }
+                    OutlinedButton(
+                        onClick = onOpenShadePreferences,
+                        modifier = Modifier.fillMaxWidth().testTag("banner_shade_prefs_button"),
+                        border = BorderStroke(1.dp, BorderHairline)
+                    ) {
+                        Text(stringResource(R.string.banner_shade_prefs))
                     }
                 }
             }
