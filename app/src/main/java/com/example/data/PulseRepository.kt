@@ -1028,6 +1028,10 @@ class PulseRepository private constructor(
         )
     }
 
+    suspend fun setTaskImportant(id: Long, important: Boolean) {
+        dao.setTaskImportant(id, important)
+    }
+
     suspend fun updateTaskText(id: Long, text: String) {
         val clean = text.trim()
         if (clean.isEmpty()) return

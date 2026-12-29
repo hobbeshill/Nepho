@@ -542,6 +542,12 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleTaskImportant(task: TaskItemEntity) {
+        viewModelScope.launch {
+            repository.setTaskImportant(task.id, !task.isImportant)
+        }
+    }
+
     fun updateTaskText(taskId: Long, text: String) {
         viewModelScope.launch {
             repository.updateTaskText(taskId, text)

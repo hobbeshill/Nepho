@@ -26,6 +26,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material3.AlertDialog
@@ -85,14 +88,16 @@ import com.example.ui.theme.LocalNephoPalette
  */
 internal data class TaskDrawerSummary(
     val openCount: Int,
-    val completedCount: Int
+    val completedCount: Int,
+    val importantOpenCount: Int = 0
 )
 
 internal fun summarizeTasks(tasks: List<TaskItemEntity>): TaskDrawerSummary {
     val completed = tasks.count { it.isCompleted }
     return TaskDrawerSummary(
         openCount = tasks.size - completed,
-        completedCount = completed
+        completedCount = completed,
+        importantOpenCount = tasks.count { it.isImportant && !it.isCompleted }
     )
 }
 
@@ -134,6 +139,7 @@ fun HomeTasksCard(
     onAddTask: (String) -> Unit,
     onToggleTask: (TaskItemEntity) -> Unit,
     onEditTask: (Long, String) -> Unit = { _, _ -> },
+    onToggleImportant: (TaskItemEntity) -> Unit = {},
     onDeleteTask: (Long) -> Unit,
     onClearCompleted: () -> Unit,
     onReorderTasks: (List<TaskItemEntity>) -> Unit = {},
@@ -275,16 +281,18 @@ fun HomeTasksCard(
         }
     }
 
+    val hasImportantOpen = tasks.any { it.isImportant && !it.isCompleted }
+
     Surface(
         shape = cardShape,
-        color = palette.surface,
+        color = if (hasImportantOpen) palette.highSurface else palette.surface,
         modifier = modifier
             .fillMaxWidth()
             .clip(cardShape)
             .calmingLitBorder(
                 accentColor = palette.accent,
                 cornerRadius = 20.dp,
-                strokeWidth = 1.15.dp,
+                strokeWidth = if (hasImportantOpen) 3.dp else 1.15.dp,
                 intensity = CalmBorderIntensity.AMBIENT
             )
             .testTag("home_tasks_card")
@@ -495,10 +503,26 @@ fun HomeTasksCard(
                                 isDragging = isDragging,
                                 dragOffsetY = if (isDragging) dragOffsetY else 0f,
                                 onToggle = { onToggleTask(task) },
+                                isEditing = editingTaskId == task.id,
+                                editText = editText,
+                                onEditTextChange = { editText = it },
                                 onEdit = {
+                                    val previous = tasks.firstOrNull { it.id == editingTaskId }
+                                    val clean = editText.trim()
+                                    if (previous != null && clean.isNotEmpty() && clean != previous.text) {
+                                        onEditTask(previous.id, clean)
+                                    }
                                     editText = task.text
                                     editingTaskId = task.id
                                 },
+                                onCommitEdit = {
+                                    if (editingTaskId == task.id) {
+                                        val clean = editText.trim()
+                                        if (clean.isNotEmpty() && clean != task.text) onEditTask(task.id, clean)
+                                        editingTaskId = null
+                                    }
+                                },
+                                onToggleImportant = { onToggleImportant(task) },
                                 onDelete = { onDeleteTask(task.id) },
                                 onStartDrag = { startDrag(task.id) },
                                 onDragDelta = { deltaY -> applyDragDelta(task.id, deltaY) },
@@ -520,39 +544,7 @@ fun HomeTasksCard(
         }
     }
 
-    val editingTask = editingTaskId?.let { id -> tasks.firstOrNull { it.id == id } }
-    if (editingTaskId != null && editingTask == null) editingTaskId = null
-    if (editingTask != null) {
-        val dismissEdit = { editingTaskId = null }
-        val saveEdit = {
-            val clean = editText.trim()
-            if (clean.isNotEmpty() && clean != editingTask.text) onEditTask(editingTask.id, clean)
-            dismissEdit()
-        }
-        AlertDialog(
-            onDismissRequest = dismissEdit,
-            title = { Text(stringResource(R.string.tasks_edit_title)) },
-            text = {
-                OutlinedTextField(
-                    value = editText,
-                    onValueChange = { editText = it },
-                    singleLine = false,
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth().testTag("task_edit_field")
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = saveEdit,
-                    enabled = editText.isNotBlank(),
-                    modifier = Modifier.testTag("task_edit_save")
-                ) { Text(stringResource(R.string.tasks_edit_save)) }
-            },
-            dismissButton = {
-                TextButton(onClick = dismissEdit) { Text(stringResource(R.string.tasks_edit_cancel)) }
-            }
-        )
-    }
+    if (editingTaskId != null && tasks.none { it.id == editingTaskId }) editingTaskId = null
 }
 
 @Composable
@@ -564,7 +556,12 @@ private fun TaskChecklistRow(
     isDragging: Boolean,
     dragOffsetY: Float,
     onToggle: () -> Unit,
+    isEditing: Boolean,
+    editText: String,
+    onEditTextChange: (String) -> Unit,
     onEdit: () -> Unit,
+    onCommitEdit: () -> Unit,
+    onToggleImportant: () -> Unit,
     onDelete: () -> Unit,
     onStartDrag: () -> Unit,
     onDragDelta: (Float) -> Unit,
@@ -582,6 +579,7 @@ private fun TaskChecklistRow(
     val rowBg by animateColorAsState(
         targetValue = when {
             isDragging -> palette.highSurface
+            task.isImportant && !task.isCompleted -> palette.highSurface
             task.isCompleted -> palette.elevatedSurface.copy(alpha = 0.35f)
             else -> palette.elevatedSurface.copy(alpha = 0.78f)
         },
@@ -615,7 +613,11 @@ private fun TaskChecklistRow(
     Surface(
         shape = rowShape,
         color = rowBg,
-        border = if (isDragging) BorderStroke(1.25.dp, palette.accent.copy(alpha = 0.75f)) else null,
+        border = when {
+            isDragging -> BorderStroke(1.25.dp, palette.accent.copy(alpha = 0.75f))
+            task.isImportant && !task.isCompleted -> BorderStroke(1.5.dp, palette.accent)
+            else -> null
+        },
         modifier = Modifier
             .fillMaxWidth()
             .zIndex(if (isDragging) 1f else 0f)
@@ -644,7 +646,7 @@ private fun TaskChecklistRow(
                     }
                 )
             }
-            .clickable(enabled = !isDragging, onClick = onEdit)
+            .clickable(enabled = !isDragging && !isEditing, onClick = onEdit)
             .testTag("task_row_${task.id}")
     ) {
         Row(
@@ -700,23 +702,65 @@ private fun TaskChecklistRow(
                     .testTag("task_checkbox_${task.id}")
             )
 
-            Text(
-                text = task.text,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None
-                ),
-                color = if (task.isCompleted) {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
+            if (isEditing) {
+                val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+                var hadFocus by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { focusRequester.requestFocus() }
+                androidx.compose.foundation.text.BasicTextField(
+                    value = editText,
+                    onValueChange = onEditTextChange,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(palette.accent),
+                    maxLines = 4,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { onCommitEdit() }),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(vertical = 8.dp)
+                        .focusRequester(focusRequester)
+                        .onFocusChanged {
+                            if (it.isFocused) hadFocus = true
+                            else if (hadFocus) onCommitEdit()
+                        }
+                        .testTag("task_edit_field")
+                )
+            } else {
+                Text(
+                    text = task.text,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None
+                    ),
+                    color = if (task.isCompleted) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .alpha(if (task.isCompleted) 0.65f else 1f)
+                        .padding(vertical = 8.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onToggleImportant,
                 modifier = Modifier
-                    .weight(1f)
-                    .alpha(if (task.isCompleted) 0.65f else 1f)
-                    .padding(vertical = 8.dp)
-            )
+                    .minimumInteractiveComponentSize()
+                    .testTag("task_important_${task.id}")
+            ) {
+                Icon(
+                    imageVector = if (task.isImportant) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                    contentDescription = stringResource(
+                        if (task.isImportant) R.string.tasks_unmark_important_desc else R.string.tasks_mark_important_desc
+                    ),
+                    tint = if (task.isImportant) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
 
             IconButton(
                 onClick = onDelete,
@@ -752,6 +796,8 @@ fun MinimizedTasksBar(
         testTag = "minimized_section_tasks",
         onExpand = onExpand,
         iconTint = if (summary.openCount > 0) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+        containerColor = if (summary.importantOpenCount > 0) palette.highSurface else null,
+        borderStrokeOverride = if (summary.importantOpenCount > 0) 3.dp else null,
         content = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

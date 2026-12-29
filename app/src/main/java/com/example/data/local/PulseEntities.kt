@@ -121,6 +121,7 @@ data class TaskItemEntity(
     val isCompleted: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val completedAt: Long? = null,
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    val isImportant: Boolean = false
 )
 

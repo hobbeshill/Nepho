@@ -271,7 +271,8 @@ internal fun MinimizedSectionContainer(
     borderIntensity: CalmBorderIntensity = CalmBorderIntensity.AMBIENT,
     borderExtraGlowBoost: Float = 0f,
     backdropModifier: Modifier = Modifier,
-    leadingIconContent: (@Composable () -> Unit)? = null
+    leadingIconContent: (@Composable () -> Unit)? = null,
+    borderStrokeOverride: androidx.compose.ui.unit.Dp? = null
 ) {
     val palette = LocalNephoPalette.current
     val resolvedAccent = borderAccentColor ?: palette.accent
@@ -286,7 +287,8 @@ internal fun MinimizedSectionContainer(
             .calmingLitBorder(
                 accentColor = resolvedAccent,
                 cornerRadius = 16.dp,
-                strokeWidth = if (borderIntensity == CalmBorderIntensity.ACTIVE) 1.55.dp else 1.1.dp,
+                strokeWidth = borderStrokeOverride
+                    ?: if (borderIntensity == CalmBorderIntensity.ACTIVE) 1.55.dp else 1.1.dp,
                 intensity = borderIntensity,
                 extraGlowBoost = borderExtraGlowBoost
             )
