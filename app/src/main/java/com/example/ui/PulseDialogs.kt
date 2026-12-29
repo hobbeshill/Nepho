@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,6 +74,7 @@ import com.example.data.PulseNotificationItem
 import com.example.data.ShadeMode
 import com.example.data.SupportedApp
 import com.example.data.local.CalmVisualPrefs
+import com.example.data.local.HomeEntry
 import com.example.data.local.HomeSectionId
 import com.example.data.local.HomeSectionPrefs
 import com.example.ui.theme.LocalNephoPalette
@@ -830,10 +832,15 @@ fun HomeSectionsDialog(
     onDismiss: () -> Unit,
     calmPrefs: CalmVisualPrefs = CalmVisualPrefs(),
     onSetCalmPrefs: (CalmVisualPrefs) -> Unit = {},
-    onResetLayout: (() -> Unit)? = null
+    onResetLayout: (() -> Unit)? = null,
+    onRemoveWidget: (Int) -> Unit = {},
+    gesturePrefs: com.example.data.GesturePrefs = com.example.data.GesturePrefs(),
+    onSetGestureAction: (com.example.data.HomeGesture, com.example.data.GestureAction, String?) -> Unit = { _, _, _ -> },
+    installedApps: List<com.example.launcher.LauncherAppInfo> = emptyList()
 ) {
     val palette = LocalNephoPalette.current
-    val orderedSections = sections.normalizedOrder
+    val orderedSections = sections.normalizedEntries
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -855,7 +862,25 @@ fun HomeSectionsDialog(
                     modifier = Modifier.padding(bottom = 2.dp)
                 )
 
-                orderedSections.forEachIndexed { index, sectionId ->
+                orderedSections.forEachIndexed { index, entry ->
+                    if (entry is HomeEntry.Widget) {
+                        val widgetLabel = remember(entry.widgetId) {
+                            com.example.launcher.HostedWidgets.manager(context)
+                                .getAppWidgetInfo(entry.widgetId)
+                                ?.loadLabel(context.packageManager)
+                        } ?: stringResource(R.string.widget_unavailable)
+                        HomeWidgetOrderRow(
+                            label = widgetLabel,
+                            idKey = "widget_${entry.widgetId}",
+                            canMoveUp = index > 0,
+                            canMoveDown = index < orderedSections.lastIndex,
+                            onMoveUp = { onSetSections(sections.moveEntry(entry.key, -1)) },
+                            onMoveDown = { onSetSections(sections.moveEntry(entry.key, 1)) },
+                            onRemove = { onRemoveWidget(entry.widgetId) }
+                        )
+                        return@forEachIndexed
+                    }
+                    val sectionId = (entry as HomeEntry.Section).id
                     val label = when (sectionId) {
                         HomeSectionId.CLOCK -> stringResource(R.string.home_section_clock)
                         HomeSectionId.MUSIC -> stringResource(R.string.home_section_music)
@@ -916,24 +941,31 @@ fun HomeSectionsDialog(
                     color = palette.accent
                 )
 
-                CalmToggleRow(
-                    title = stringResource(R.string.calm_palette_label),
-                    description = stringResource(R.string.calm_palette_desc),
-                    checked = calmPrefs.calmPaletteEnabled,
-                    testTag = "calm_toggle_palette",
-                    onCheckedChange = {
-                        onSetCalmPrefs(calmPrefs.copy(calmPaletteEnabled = it))
-                    }
+                HorizontalDivider(
+                    color = palette.border,
+                    modifier = Modifier.padding(vertical = 4.dp)
                 )
-                CalmToggleRow(
-                    title = stringResource(R.string.calm_monochrome_label),
-                    description = stringResource(R.string.calm_monochrome_desc),
-                    checked = calmPrefs.monochromeIcons,
-                    testTag = "calm_toggle_monochrome",
-                    onCheckedChange = {
-                        onSetCalmPrefs(calmPrefs.copy(monochromeIcons = it))
-                    }
+                Text(
+                    text = stringResource(R.string.gestures_section_title),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = palette.accent
                 )
+                com.example.data.HomeGesture.values().forEach { gesture ->
+                    GestureActionRow(
+                        gesture = gesture,
+                        action = gesturePrefs.actionFor(gesture),
+                        appLabel = gesturePrefs.packageFor(gesture)?.let { pkg ->
+                            installedApps.firstOrNull { it.packageName == pkg }?.label ?: pkg
+                        },
+                        apps = installedApps,
+                        onSelect = { action, pkg -> onSetGestureAction(gesture, action, pkg) }
+                    )
+                }
+                HorizontalDivider(
+                    color = palette.border,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+
                 CalmToggleRow(
                     title = stringResource(R.string.calm_hide_counts_label),
                     description = stringResource(R.string.calm_hide_counts_desc),
@@ -942,11 +974,6 @@ fun HomeSectionsDialog(
                     onCheckedChange = {
                         onSetCalmPrefs(calmPrefs.copy(hideUnreadCounts = it))
                     }
-                )
-
-                CalmAtmosphereSettingsSection(
-                    calmPrefs = calmPrefs,
-                    onSetCalmPrefs = onSetCalmPrefs
                 )
             }
         },
@@ -1019,6 +1046,95 @@ private fun CalmToggleRow(
                 .semantics { contentDescription = title }
                 .testTag(testTag)
         )
+    }
+}
+
+@Composable
+private fun HomeWidgetOrderRow(
+    label: String,
+    idKey: String,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onRemove: () -> Unit
+) {
+    var confirmRemove by remember { mutableStateOf(false) }
+    if (confirmRemove) {
+        AlertDialog(
+            onDismissRequest = { confirmRemove = false },
+            title = { Text(stringResource(R.string.widget_remove_title, label)) },
+            text = { Text(stringResource(R.string.widget_remove_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRemove = false
+                    onRemove()
+                }) { Text(stringResource(R.string.widget_remove_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemove = false }) {
+                    Text(stringResource(R.string.widget_remove_cancel))
+                }
+            }
+        )
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 4.dp)
+        )
+        IconButton(
+            onClick = onMoveUp,
+            enabled = canMoveUp,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("home_section_move_up_$idKey")
+        ) {
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowUp,
+                contentDescription = stringResource(R.string.home_section_move_up, label),
+                tint = if (canMoveUp) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        IconButton(
+            onClick = onMoveDown,
+            enabled = canMoveDown,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("home_section_move_down_$idKey")
+        ) {
+            Icon(
+                imageVector = Icons.Default.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.home_section_move_down, label),
+                tint = if (canMoveDown) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        IconButton(
+            onClick = { confirmRemove = true },
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag("home_section_remove_$idKey")
+        ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = stringResource(R.string.widget_remove, label),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }
 
@@ -1164,5 +1280,112 @@ private fun HomeSectionToggleRow(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface
         )
+    }
+}
+
+@Composable
+private fun GestureActionRow(
+    gesture: com.example.data.HomeGesture,
+    action: com.example.data.GestureAction,
+    appLabel: String?,
+    apps: List<com.example.launcher.LauncherAppInfo>,
+    onSelect: (com.example.data.GestureAction, String?) -> Unit
+) {
+    var showPicker by remember { mutableStateOf(false) }
+    var expanded by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val gestureLabel = stringResource(
+        when (gesture) {
+            com.example.data.HomeGesture.DOUBLE_TAP -> R.string.gesture_double_tap
+            com.example.data.HomeGesture.SWIPE_LEFT -> R.string.gesture_swipe_left
+            com.example.data.HomeGesture.SWIPE_RIGHT -> R.string.gesture_swipe_right
+            com.example.data.HomeGesture.LONG_PRESS -> R.string.gesture_long_press
+        }
+    )
+    @Composable
+    fun actionLabel(a: com.example.data.GestureAction) = stringResource(
+        when (a) {
+            com.example.data.GestureAction.NONE -> R.string.gesture_action_none
+            com.example.data.GestureAction.SCREEN_OFF -> R.string.gesture_action_screen_off
+            com.example.data.GestureAction.GOOGLE_SEARCH -> R.string.gesture_action_google_search
+            com.example.data.GestureAction.APP_DRAWER -> R.string.gesture_action_app_drawer
+            com.example.data.GestureAction.CHECK_MESSAGES -> R.string.gesture_action_check_messages
+            com.example.data.GestureAction.LAUNCH_APP -> R.string.gesture_action_launch_app
+        }
+    )
+    if (showPicker) {
+        AlertDialog(
+            onDismissRequest = { showPicker = false },
+            title = { Text(stringResource(R.string.gesture_pick_app_title)) },
+            text = {
+                LazyColumn {
+                    items(apps, key = { it.packageName }) { app ->
+                        Text(
+                            text = app.label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showPicker = false
+                                    onSelect(com.example.data.GestureAction.LAUNCH_APP, app.packageName)
+                                }
+                                .padding(vertical = 12.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPicker = false }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            }
+        )
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = gestureLabel,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        Box {
+            TextButton(
+                onClick = { expanded = true },
+                modifier = Modifier.testTag("gesture_action_${gesture.name.lowercase()}")
+            ) {
+                Text(
+                    if (action == com.example.data.GestureAction.LAUNCH_APP && appLabel != null) {
+                        appLabel
+                    } else {
+                        actionLabel(action)
+                    }
+                )
+            }
+            androidx.compose.material3.DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false }
+            ) {
+                com.example.data.GestureAction.values().forEach { option ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(actionLabel(option)) },
+                        onClick = {
+                            expanded = false
+                            if (option == com.example.data.GestureAction.LAUNCH_APP) {
+                                showPicker = true
+                            } else {
+                                onSelect(option, null)
+                            }
+                        },
+                        modifier = Modifier.testTag(
+                            "gesture_option_${gesture.name.lowercase()}_${option.name.lowercase()}"
+                        )
+                    )
+                }
+            }
+        }
     }
 }

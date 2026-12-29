@@ -8,7 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -123,148 +123,9 @@ class CalmTouchRippleController {
 fun rememberCalmTouchRippleController(): CalmTouchRippleController =
     remember { CalmTouchRippleController() }
 
-/**
- * Passively observes pointer downs on [PointerEventPass.Initial] without consuming events
- * (so scrolling, tapping cards, swiping, pull-to-refresh, and double-tap screen-off remain
- * 100% untouched) and draws gentle expanding watercolor halos plus top-edge pull-to-check
- * lunar mist waves directly in the Compose draw pass.
- */
+/** Touch ripples are disabled; the overlay leaves the modifier chain untouched. */
 fun Modifier.calmTouchRippleOverlay(
     controller: CalmTouchRippleController,
     palette: NephoPalette,
     enabledOverride: Boolean? = null
-): Modifier = composed {
-    val phase = LocalCalmLightingPhase.current
-    val enabled = (enabledOverride ?: phase.touchRipplesEnabled) && phase.isMotionEnabled
-    val currentEnabled = rememberUpdatedState(enabled)
-
-    androidx.compose.runtime.LaunchedEffect(controller.ripples.size, enabled) {
-        if (!enabled) {
-            controller.clear()
-            return@LaunchedEffect
-        }
-        if (controller.ripples.isNotEmpty()) {
-            kotlinx.coroutines.delay(1_450L)
-            controller.pruneExpired(phase.elapsedSeconds)
-        }
-    }
-
-    this
-        .pointerInput(controller, phase) {
-            awaitPointerEventScope {
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    if (!currentEnabled.value) continue
-                    for (change in event.changes) {
-                        if (change.pressed && !change.previousPressed) {
-                            controller.emitTouchRipple(
-                                origin = change.position,
-                                nowSeconds = phase.elapsedSeconds
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        .drawWithContent {
-            drawContent()
-            if (!enabled) return@drawWithContent
-            if (size.width <= 0f || size.height <= 0f) return@drawWithContent
-
-            val activeRipples = controller.ripples
-            if (activeRipples.isEmpty()) return@drawWithContent
-
-            val now = phase.elapsedSeconds
-            val scale = phase.glowScale.coerceIn(0.5f, 1.6f)
-            val maxTouchRadiusPx = 128.dp.toPx()
-            val primaryRingWidthPx = 1.8.dp.toPx()
-            val innerRingWidthPx = 1.1.dp.toPx()
-            val glowColor = lerp(palette.calmBlueBright, Color.White, 0.28f)
-            val outerMistColor = lerp(palette.calmBlue, palette.secondaryAccent, 0.35f)
-
-            for (i in 0 until activeRipples.size) {
-                val ripple = activeRipples[i]
-                val progress = computeRippleProgress(ripple, now)
-                if (progress >= 1f) continue
-
-                val eased = easeOutCalmCubic(progress)
-                val fadeOut = (1f - progress).pow(1.45f)
-
-                if (ripple.isPullWave) {
-                    // Serene top-down lunar mist wave gliding softly across the inbox
-                    val waveY = size.height * (0.04f + 0.56f * eased)
-                    val bandHalfHeight = (size.height * 0.16f).coerceIn(56.dp.toPx(), 150.dp.toPx())
-                    val crestAlpha = (0.26f * scale * fadeOut).coerceIn(0f, 0.42f)
-                    val bodyAlpha = (0.13f * scale * fadeOut).coerceIn(0f, 0.24f)
-
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.Transparent,
-                                0.42f to outerMistColor.copy(alpha = bodyAlpha),
-                                0.56f to glowColor.copy(alpha = crestAlpha),
-                                0.72f to outerMistColor.copy(alpha = bodyAlpha * 0.65f),
-                                1.0f to Color.Transparent
-                            ),
-                            startY = waveY - bandHalfHeight,
-                            endY = waveY + bandHalfHeight
-                        )
-                    )
-
-                    val haloCenter = Offset(size.width * 0.5f, waveY)
-                    val haloRadius = (size.width * (0.45f + 0.30f * eased)).coerceAtLeast(1f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                glowColor.copy(alpha = (0.20f * scale * fadeOut).coerceIn(0f, 0.34f)),
-                                palette.calmBlue.copy(alpha = (0.08f * scale * fadeOut).coerceIn(0f, 0.16f)),
-                                Color.Transparent
-                            ),
-                            center = haloCenter,
-                            radius = haloRadius
-                        ),
-                        radius = haloRadius,
-                        center = haloCenter
-                    )
-                } else {
-                    val center = Offset(ripple.originX, ripple.originY)
-                    val outerRadius = (16.dp.toPx() + maxTouchRadiusPx * eased).coerceAtLeast(1f)
-                    val innerRadius = (outerRadius * 0.62f).coerceAtLeast(1f)
-
-                    // Soft watercolor radial glow under the finger
-                    val bloomAlpha = (0.20f * scale * fadeOut).coerceIn(0f, 0.34f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                glowColor.copy(alpha = bloomAlpha),
-                                outerMistColor.copy(alpha = bloomAlpha * 0.45f),
-                                Color.Transparent
-                            ),
-                            center = center,
-                            radius = outerRadius
-                        ),
-                        radius = outerRadius,
-                        center = center
-                    )
-
-                    // Primary crisp translucent light ring
-                    drawCircle(
-                        color = glowColor.copy(alpha = (0.42f * scale * fadeOut).coerceIn(0f, 0.62f)),
-                        radius = outerRadius * 0.88f,
-                        center = center,
-                        style = Stroke(width = primaryRingWidthPx)
-                    )
-
-                    // Delicate secondary trailing ring
-                    if (progress > 0.08f) {
-                        drawCircle(
-                            color = outerMistColor.copy(alpha = (0.26f * scale * fadeOut).coerceIn(0f, 0.42f)),
-                            radius = innerRadius,
-                            center = center,
-                            style = Stroke(width = innerRingWidthPx)
-                        )
-                    }
-                }
-            }
-        }
-}
+): Modifier = this

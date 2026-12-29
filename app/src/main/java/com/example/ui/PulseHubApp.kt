@@ -45,8 +45,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.VolumeOff
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.DynamicFeed
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Home
@@ -88,6 +86,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -122,11 +121,10 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
 import com.example.R
-import com.example.audio.AmbientPlaybackController
 import com.example.data.PriorityShieldPolicy
+import com.example.data.local.HomeEntry
 import com.example.data.local.HomeSectionId
 import com.example.data.local.HomeSectionPrefs
 import com.example.launcher.LauncherAppInfo
@@ -175,6 +173,7 @@ fun NephoApp(
 
     // Home Replacement / Launcher states
     val mediaPlaybackState by viewModel.mediaPlaybackState.collectAsStateWithLifecycle()
+    val lastArtwork by viewModel.lastArtwork.collectAsStateWithLifecycle()
     val nextAlarmSummary by viewModel.nextAlarmSummary.collectAsStateWithLifecycle()
     val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
     val appSearchQuery by viewModel.appSearchQuery.collectAsStateWithLifecycle()
@@ -189,8 +188,11 @@ fun NephoApp(
     val calendarScheduleState by viewModel.calendarScheduleState.collectAsStateWithLifecycle()
     val preferredMusicApp by viewModel.preferredMusicApp.collectAsStateWithLifecycle()
     val homeSections by viewModel.homeSections.collectAsStateWithLifecycle()
+    val hostedWidgetIds by viewModel.hostedWidgetIds.collectAsStateWithLifecycle()
+    val drawerHeights by viewModel.drawerHeights.collectAsStateWithLifecycle()
+    val gesturePrefs by viewModel.gesturePrefs.collectAsStateWithLifecycle()
+    HostedWidgetListeningEffect(active = hostedWidgetIds.isNotEmpty())
     val calmVisualPrefs by viewModel.calmVisualPrefs.collectAsStateWithLifecycle()
-    val calmSoundPrefs by viewModel.calmSoundPrefs.collectAsStateWithLifecycle()
     val priorityShieldPrefs by viewModel.priorityShieldPrefs.collectAsStateWithLifecycle()
     val isPullingMessages by viewModel.isPullingMessages.collectAsStateWithLifecycle()
     val recentPrioritySuggestions by viewModel.recentPrioritySuggestions.collectAsStateWithLifecycle()
@@ -211,7 +213,6 @@ fun NephoApp(
     val collapsedGroups = remember { mutableStateMapOf<String, Boolean>() }
     val collapsedQuietGroups = remember { mutableStateMapOf<String, Boolean>() }
     val collapsedStarredGroups = remember { mutableStateMapOf<String, Boolean>() }
-    val soundEngine = rememberCalmSoundEngine()
 
     var menuExpanded by remember { mutableStateOf(false) }
     var showComposeDialog by rememberSaveable { mutableStateOf(false) }
@@ -222,7 +223,6 @@ fun NephoApp(
     var showWeatherDialog by rememberSaveable { mutableStateOf(false) }
     var showMusicServiceDialog by rememberSaveable { mutableStateOf(false) }
     var showHomeSectionsDialog by rememberSaveable { mutableStateOf(false) }
-    var showHomeSoundDialog by rememberSaveable { mutableStateOf(false) }
     var showShortcutDrawer by rememberSaveable { mutableStateOf(false) }
     var showAlphabeticalAppDrawer by rememberSaveable { mutableStateOf(false) }
     var isAppSearchFocused by remember { mutableStateOf(false) }
@@ -249,29 +249,16 @@ fun NephoApp(
         showAlphabeticalAppDrawer = true
     }
 
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val ambientController = remember(context, lifecycle) {
-        AmbientPlaybackController(
-            context = context,
-            lifecycle = lifecycle,
-            initialSettings = calmSoundPrefs.home,
-            allowBackgroundPlayback = false,
-            silenceTouchSounds = soundEngine::silence
-        )
-    }
-    DisposableEffect(ambientController) {
-        ambientController.start()
-        onDispose { ambientController.stop() }
-    }
-    LaunchedEffect(ambientController, calmSoundPrefs.home) {
-        ambientController.updateSettings(calmSoundPrefs.home)
-    }
-    LaunchedEffect(calmSoundPrefs.home.touchFrequencyMultiplier, calmSoundPrefs.home.touchGain) {
-        soundEngine.homeFrequencyMultiplier = calmSoundPrefs.home.touchFrequencyMultiplier
-        soundEngine.homeGainMultiplier = calmSoundPrefs.home.touchGain
-    }
-    LaunchedEffect(calmSoundPrefs.home.muted) {
-        soundEngine.silence()
+    val gestureHandler: (com.example.data.HomeGesture) -> (() -> Unit)? = { gesture ->
+        when (val action = gesturePrefs.actionFor(gesture)) {
+            com.example.data.GestureAction.LAUNCH_APP ->
+                gesturePrefs.packageFor(gesture)?.let { pkg -> { viewModel.launchGestureApp(pkg) } }
+            com.example.data.GestureAction.NONE -> null
+            com.example.data.GestureAction.SCREEN_OFF -> onDoubleTapScreenOff
+            com.example.data.GestureAction.GOOGLE_SEARCH -> viewModel::openGoogleSearch
+            com.example.data.GestureAction.APP_DRAWER -> openAlphabeticalAppDrawer
+            com.example.data.GestureAction.CHECK_MESSAGES -> viewModel::pullHeldMessages
+        }
     }
 
     LaunchedEffect(pendingWidgetThreadId, allNotifications, priorityShieldPrefs) {
@@ -401,14 +388,6 @@ fun NephoApp(
         )
     }
 
-    if (showHomeSoundDialog) {
-        CalmSoundDialog(
-            settings = calmSoundPrefs.home,
-            onSetSettings = { viewModel.setCalmSoundPrefs(calmSoundPrefs.copy(home = it)) },
-            onDismiss = { showHomeSoundDialog = false }
-        )
-    }
-
     if (showHomeSectionsDialog) {
         HomeSectionsDialog(
             sections = homeSections,
@@ -416,7 +395,11 @@ fun NephoApp(
             onDismiss = { showHomeSectionsDialog = false },
             calmPrefs = calmVisualPrefs,
             onSetCalmPrefs = viewModel::setCalmVisualPrefs,
-            onResetLayout = viewModel::resetHomeLayout
+            onResetLayout = viewModel::resetHomeLayout,
+            onRemoveWidget = viewModel::removeHostedWidget,
+            gesturePrefs = gesturePrefs,
+            onSetGestureAction = viewModel::setGestureAction,
+            installedApps = installedApps
         )
     }
 
@@ -518,10 +501,14 @@ fun NephoApp(
             val scoped = if (!priorityShieldPrefs.enabled) {
                 raw
             } else {
+                // Rows carrying the user's own replies always stay so sent messages show beside incoming ones.
+                val hasUserContent = { item: com.example.data.PulseNotificationItem ->
+                    item.replies.isNotEmpty() || item.conversationTurns.any { it.isFromUser }
+                }
                 when (selectedTab) {
-                    PulseTab.FEED -> raw.filter { PriorityShieldPolicy.isPriorityItem(it, priorityShieldPrefs) }
-                    PulseTab.QUIET -> raw.filter { !PriorityShieldPolicy.isPriorityItem(it, priorityShieldPrefs) && !it.isStarred }
-                    PulseTab.STARRED -> raw.filter { it.isStarred }
+                    PulseTab.FEED -> raw.filter { PriorityShieldPolicy.isPriorityItem(it, priorityShieldPrefs) || hasUserContent(it) }
+                    PulseTab.QUIET -> raw.filter { (!PriorityShieldPolicy.isPriorityItem(it, priorityShieldPrefs) && !it.isStarred) || hasUserContent(it) }
+                    PulseTab.STARRED -> raw.filter { it.isStarred || hasUserContent(it) }
                 }.ifEmpty { raw }
             }
             scoped.sortedBy { it.postTime }
@@ -538,6 +525,10 @@ fun NephoApp(
         val isThreadPriorityEligible = PriorityShieldPolicy.isPriorityEligiblePackage(latestThreadItem.packageName)
         val isThreadPriorityContact = isThreadPriorityEligible &&
             PriorityShieldPolicy.isPriorityItem(latestThreadItem, priorityShieldPrefs.contacts)
+        val isThreadAppPriority = PriorityShieldPolicy.isPriorityApp(
+            latestThreadItem.packageName,
+            priorityShieldPrefs.priorityAppPackages
+        )
         ThreadPopupDialog(
             threadItems = threadItems,
             onDismissRequest = { threadTargetId = null },
@@ -559,6 +550,10 @@ fun NephoApp(
                 { viewModel.toggleSenderPriority(latestThreadItem) }
             } else {
                 null
+            },
+            isAppPriority = isThreadAppPriority,
+            onToggleAppPriority = {
+                viewModel.setAppPriority(latestThreadItem.packageName, !isThreadAppPriority)
             }
         )
     }
@@ -580,14 +575,14 @@ fun NephoApp(
         priorityShieldEnabled = priorityShieldPrefs.enabled
     )
     val drawerItemCount = computeAppDrawerItemCount(groupedApps)
-    val orderedPortraitSections = homeSections.normalizedOrder
+    val orderedPortraitSections = homeSections.normalizedEntries
     val orderedLandscapeLeftSections = remember(orderedPortraitSections) {
-        orderedPortraitSections.filter { it != HomeSectionId.INBOX }
+        orderedPortraitSections.filter { it != HomeEntry.Section(HomeSectionId.INBOX) }
     }
     val portraitIndices = remember(homeSections, inboxItemCount, drawerItemCount) {
         computeSectionStartIndices(
             sections = homeSections,
-            orderedSectionIds = homeSections.normalizedOrder,
+            orderedSectionIds = homeSections.normalizedEntries,
             inboxItemCount = inboxItemCount,
             drawerItemCount = drawerItemCount
         )
@@ -704,7 +699,12 @@ fun NephoApp(
                 HomeSectionId.CLOCK -> {
                     item(key = "home_clock_slot") {
                         val animMs = LocalCalmLightingPhase.current.transitionDurationMs
-                        Box(modifier = Modifier.animateItem()) {
+                        ResizableDrawer(
+                            heightDp = drawerHeights["CLOCK"],
+                            onHeightChange = { viewModel.setDrawerHeight("CLOCK", it) },
+                            enabled = !isMinimized,
+                            modifier = Modifier.animateItem()
+                        ) { drawerHeightDp ->
                             AnimatedContent(
                                 targetState = isMinimized,
                                 transitionSpec = {
@@ -735,7 +735,12 @@ fun NephoApp(
                 HomeSectionId.MUSIC -> {
                     item(key = "home_music_slot") {
                         val animMs = LocalCalmLightingPhase.current.transitionDurationMs
-                        Box(modifier = Modifier.animateItem()) {
+                        ResizableDrawer(
+                            heightDp = drawerHeights["MUSIC"],
+                            onHeightChange = { viewModel.setDrawerHeight("MUSIC", it) },
+                            enabled = !isMinimized,
+                            modifier = Modifier.animateItem()
+                        ) { drawerHeightDp ->
                             AnimatedContent(
                                 targetState = isMinimized,
                                 transitionSpec = {
@@ -752,6 +757,7 @@ fun NephoApp(
                                     )
                                 } else {
                                     HomeMusicCard(
+                                        heightDp = drawerHeightDp,
                                         mediaState = mediaPlaybackState,
                                         onTogglePlayPause = viewModel::mediaTogglePlayPause,
                                         onSkipPrevious = viewModel::mediaSkipPrevious,
@@ -771,7 +777,12 @@ fun NephoApp(
                 HomeSectionId.CALENDAR -> {
                     item(key = "home_calendar_slot") {
                         val animMs = LocalCalmLightingPhase.current.transitionDurationMs
-                        Box(modifier = Modifier.animateItem()) {
+                        ResizableDrawer(
+                            heightDp = drawerHeights["CALENDAR"],
+                            onHeightChange = { viewModel.setDrawerHeight("CALENDAR", it) },
+                            enabled = !isMinimized,
+                            modifier = Modifier.animateItem()
+                        ) { drawerHeightDp ->
                             AnimatedContent(
                                 targetState = isMinimized,
                                 transitionSpec = {
@@ -803,7 +814,12 @@ fun NephoApp(
                 HomeSectionId.TASKS -> {
                     item(key = "home_tasks_slot") {
                         val animMs = LocalCalmLightingPhase.current.transitionDurationMs
-                        Box(modifier = Modifier.animateItem()) {
+                        ResizableDrawer(
+                            heightDp = drawerHeights["TASKS"],
+                            onHeightChange = { viewModel.setDrawerHeight("TASKS", it) },
+                            enabled = !isMinimized,
+                            modifier = Modifier.animateItem()
+                        ) { drawerHeightDp ->
                             AnimatedContent(
                                 targetState = isMinimized,
                                 transitionSpec = {
@@ -823,6 +839,7 @@ fun NephoApp(
                                         onAddTask = viewModel::addTask,
                                         onToggleTask = viewModel::toggleTaskCompleted,
                                         onEditTask = viewModel::updateTaskText,
+                                        onToggleImportant = viewModel::toggleTaskImportant,
                                         onDeleteTask = viewModel::deleteTask,
                                         onClearCompleted = viewModel::clearCompletedTasks,
                                         onReorderTasks = viewModel::reorderTasks,
@@ -992,6 +1009,7 @@ fun NephoApp(
                             onJumpToLetter = jumpToDrawerLetter,
                             onLaunchApp = viewModel::launchInstalledApp,
                             onTogglePin = viewModel::togglePinnedShortcut,
+                            onSearchWeb = viewModel::searchGoogle,
                             onSearchFocusChanged = { focused ->
                                 isAppSearchFocused = focused
                                 if (focused) scrollAppSearchToTop()
@@ -1000,6 +1018,13 @@ fun NephoApp(
                         )
                     }
                 }
+            }
+        }
+
+        fun LazyListScope.emitHomeEntry(entry: HomeEntry) {
+            when (entry) {
+                is HomeEntry.Section -> emitHomeSection(entry.id)
+                is HomeEntry.Widget -> hostedWidgetItem(widgetId = entry.widgetId)
             }
         }
 
@@ -1025,6 +1050,7 @@ fun NephoApp(
                 pinnedPackages = pinnedPackageSet,
                 onLaunchApp = viewModel::launchInstalledApp,
                 onTogglePin = viewModel::togglePinnedShortcut,
+                onSearchWeb = viewModel::searchGoogle,
                 onDismiss = { showAlphabeticalAppDrawer = false }
             )
         }
@@ -1058,27 +1084,6 @@ fun NephoApp(
                             )
                         },
                         actions = {
-                            IconButton(
-                                onClick = { showHomeSoundDialog = true },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("home_sound_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (!calmSoundPrefs.home.muted) {
-                                        Icons.AutoMirrored.Outlined.VolumeUp
-                                    } else {
-                                        Icons.AutoMirrored.Outlined.VolumeOff
-                                    },
-                                    contentDescription = stringResource(R.string.action_home_sound_settings),
-                                    tint = if (!calmSoundPrefs.home.muted) {
-                                        palette.emerald
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
-
                             IconButton(
                                 onClick = { showPriorityShieldDialog = true },
                                 modifier = Modifier
@@ -1323,6 +1328,7 @@ fun NephoApp(
             }
         ) { innerPadding ->
             val lightingPhase = LocalCalmLightingPhase.current
+            val backdropAngle = rememberCounterSpinAngle(spinning = true)
             val touchRippleController = rememberCalmTouchRippleController()
             LaunchedEffect(isPullingMessages) {
                 if (isPullingMessages) {
@@ -1333,25 +1339,25 @@ fun NephoApp(
                 modifier = Modifier
                     .fillMaxSize()
                     .ambientCalmBackdrop(palette = palette)
+                    .albumArtBackdrop(
+                        artwork = mediaPlaybackState.artworkBitmap ?: lastArtwork,
+                        angle = backdropAngle
+                    )
                     .calmTouchRippleOverlay(
                         controller = touchRippleController,
                         palette = palette
-                    )
-                    .calmTouchSounds(
-                        engine = soundEngine,
-                        enabled = calmVisualPrefs.touchSoundsEnabled && !calmSoundPrefs.home.muted
                     )
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
                     .imePadding()
                     .homeScreenGestures(
-                        onDoubleTapScreenOff = onDoubleTapScreenOff,
-                        onSwipeLeftGoogleSearch = viewModel::openGoogleSearch
+                        onDoubleTapScreenOff = gestureHandler(com.example.data.HomeGesture.DOUBLE_TAP),
+                        onSwipeLeftGoogleSearch = gestureHandler(com.example.data.HomeGesture.SWIPE_LEFT),
+                        onSwipeRight = gestureHandler(com.example.data.HomeGesture.SWIPE_RIGHT),
+                        onLongPress = gestureHandler(com.example.data.HomeGesture.LONG_PRESS)
                     )
                     .testTag("home_gesture_surface")
             ) {
-                // Faint brand watermark behind all home content
-                NephoLogoWatermark(modifier = Modifier.align(Alignment.Center))
 
                 val isFeedEmpty = metrics.totalInWindow == 0
                 val inboxShowingEmptyQuote = homeSections.showInbox &&
@@ -1375,9 +1381,10 @@ fun NephoApp(
                         horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         val visibleLeftSections = orderedLandscapeLeftSections.filter {
-                            homeSections.isVisible(it)
+                            homeSections.isEntryVisible(it)
                         }
-                        if (visibleLeftSections.isNotEmpty() || !homeSections.showInbox) {
+                        // Always shown so the "Add widget drawer" entry stays reachable.
+                        run {
                             LazyColumn(
                                 state = landscapeLeftListState,
                                 modifier = Modifier
@@ -1387,8 +1394,8 @@ fun NephoApp(
                                 contentPadding = PaddingValues(vertical = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                visibleLeftSections.forEach { sectionId ->
-                                    emitHomeSection(sectionId)
+                                visibleLeftSections.forEach { entry ->
+                                    emitHomeEntry(entry)
                                 }
                                 if (showHomeCanvasQuote && !homeSections.showInbox) {
                                     item(key = "home_soothing_quote_left") {
@@ -1409,7 +1416,7 @@ fun NephoApp(
 
                         if (homeSections.showInbox) {
                             val rightModifier = Modifier
-                                .weight(if (visibleLeftSections.isNotEmpty()) 0.55f else 1f)
+                                .weight(0.55f)
                                 .fillMaxHeight()
                             val rightContent: @Composable () -> Unit = {
                                 LazyColumn(
@@ -1463,10 +1470,11 @@ fun NephoApp(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             orderedPortraitSections
-                                .filter { homeSections.isVisible(it) }
-                                .forEach { sectionId ->
-                                    emitHomeSection(sectionId)
+                                .filter { homeSections.isEntryVisible(it) }
+                                .forEach { entry ->
+                                    emitHomeEntry(entry)
                                 }
+
 
                             if (showHomeCanvasQuote) {
                                 item(key = "home_soothing_quote_portrait") {
@@ -2079,9 +2087,7 @@ private fun computeInboxItemCount(
         }
         PulseTab.QUIET -> {
             var count = 1 // quiet_inbox_bar
-            if (quietNotifications.isEmpty()) {
-                count += 1 // quiet_inbox_empty
-            } else {
+            if (quietNotifications.isNotEmpty()) {
                 val groups = quietNotifications.groupBy { it.packageName }
                 groups.forEach { (pkg, items) ->
                     count += 1 // quiet_app_group header
@@ -2123,13 +2129,18 @@ private fun computeAppDrawerItemCount(
 
 private fun computeSectionStartIndices(
     sections: HomeSectionPrefs,
-    orderedSectionIds: List<HomeSectionId>,
+    orderedSectionIds: List<HomeEntry>,
     inboxItemCount: Int,
     drawerItemCount: Int
 ): Map<HomeSectionId, Int> {
     val indices = mutableMapOf<HomeSectionId, Int>()
     var cursor = 0
-    orderedSectionIds.forEach { sectionId ->
+    orderedSectionIds.forEach { entry ->
+        if (entry is HomeEntry.Widget) {
+            cursor += 1
+            return@forEach
+        }
+        val sectionId = (entry as HomeEntry.Section).id
         if (!sections.isVisible(sectionId)) return@forEach
         indices[sectionId] = cursor
         cursor += when {

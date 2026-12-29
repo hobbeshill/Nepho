@@ -114,6 +114,7 @@ fun AlphabeticalAppDrawerSheet(
     pinnedPackages: Set<String>,
     onLaunchApp: (LauncherAppInfo) -> Unit,
     onTogglePin: (LauncherAppInfo) -> Unit,
+    onSearchWeb: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val palette = LocalNephoPalette.current
@@ -252,10 +253,21 @@ fun AlphabeticalAppDrawerSheet(
                         )
                     },
                     leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = stringResource(R.string.drawer_search_hint)
-                        )
+                        IconButton(
+                            onClick = {
+                                focusManager.clearFocus(force = true)
+                                keyboardController?.hide()
+                                onSearchWeb(searchQuery)
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("alphabetical_drawer_search_google")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = stringResource(R.string.drawer_search_google)
+                            )
+                        }
                     },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
@@ -278,6 +290,7 @@ fun AlphabeticalAppDrawerSheet(
                         onSearch = {
                             focusManager.clearFocus(force = true)
                             keyboardController?.hide()
+                            onSearchWeb(searchQuery)
                         }
                     ),
                     shape = RoundedCornerShape(14.dp),
@@ -288,6 +301,18 @@ fun AlphabeticalAppDrawerSheet(
                         unfocusedBorderColor = palette.border
                     )
                 )
+
+                // Apps come first; Google suggestions lead only once no app can match.
+                if (groupedApps.isEmpty()) {
+                    WebSuggestionsBlock(
+                        query = searchQuery,
+                        onPick = {
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
+                            onSearchWeb(it)
+                        }
+                    )
+                }
 
                 // Sticky A-Z jump strip
                 val letters = groupedApps.keys.toList()
@@ -494,6 +519,18 @@ fun AlphabeticalAppDrawerSheet(
                                     }
                                 }
                             }
+                        }
+                    }
+                    if (isSearching && groupedApps.isNotEmpty()) {
+                        item(key = "sheet_drawer_web_suggestions") {
+                            WebSuggestionsBlock(
+                                query = searchQuery,
+                                onPick = {
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
+                                    onSearchWeb(it)
+                                }
+                            )
                         }
                     }
                 }

@@ -26,8 +26,6 @@ import com.example.data.PriorityShieldPrefs
 import com.example.data.PulseNotificationItem
 import com.example.data.SupportedApp
 import com.example.data.ShadeMode
-import com.example.data.local.AmbientNoiseType
-import com.example.data.local.AmbientSoundSettings
 import com.example.data.local.CalmAnimationPace
 import com.example.data.local.CalmBackdropStyle
 import com.example.data.local.CalmGlowIntensity
@@ -67,7 +65,6 @@ import com.example.launcher.LauncherAppCatalog
 import com.example.ui.AlphabeticalAppDrawerSheet
 import com.example.ui.BottomEdgeAppDrawerHandle
 import com.example.ui.CaptureDiagnosticsDialog
-import com.example.ui.CalmSoundDialog
 import com.example.ui.HomeCalendarCard
 import com.example.ui.HomeClockCard
 import com.example.ui.HomeMusicCard
@@ -944,16 +941,13 @@ class ChromeOsUiTest {
         }
 
         // Default Calm preferences are all enabled; toggle monochrome & hide counts off
-        composeRule.onNodeWithTag("calm_toggle_monochrome").performScrollTo().performClick()
         composeRule.onNodeWithTag("calm_toggle_hide_counts").performScrollTo().performClick()
         // Move Music above Clock and minimize Calendar
         composeRule.onNodeWithTag("home_section_move_up_music").performScrollTo().performClick()
         composeRule.onNodeWithTag("home_section_minimize_calendar").performScrollTo().performClick()
 
         composeRule.runOnIdle {
-            assertFalse(calmState.value.monochromeIcons)
             assertFalse(calmState.value.hideUnreadCounts)
-            assertTrue(calmState.value.calmPaletteEnabled)
             assertEquals(HomeSectionId.MUSIC, sectionsState.value.normalizedOrder.first())
             assertTrue(sectionsState.value.isMinimized(HomeSectionId.CALENDAR))
         }
@@ -1595,39 +1589,6 @@ class ChromeOsUiTest {
     }
 
     @Test
-    fun `HomeSectionsDialog previews custom color and updates lighting glow and backdrop`() {
-        val calmState = mutableStateOf(CalmVisualPrefs(animationPace = CalmAnimationPace.STILL))
-
-        composeRule.setContent {
-            NephoTheme(calmPrefs = calmState.value) {
-                HomeSectionsDialog(
-                    sections = HomeSectionPrefs(),
-                    onSetSections = {},
-                    onDismiss = {},
-                    calmPrefs = calmState.value,
-                    onSetCalmPrefs = { calmState.value = it }
-                )
-            }
-        }
-        composeRule.onNodeWithTag("calm_atmosphere_preview").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("calm_color_red_slider").performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.8f) }
-
-        composeRule.onNodeWithTag("calm_lighting_style_aurora_shimmer").performScrollTo().performClick()
-        composeRule.onNodeWithTag("calm_glow_intensity_radiant").performScrollTo().performClick()
-        composeRule.onNodeWithTag("calm_animation_pace_still").performScrollTo().performClick()
-        composeRule.onNodeWithTag("calm_backdrop_style_breathing_mist").performScrollTo().performClick()
-
-        composeRule.runOnIdle {
-            assertEquals(0.8f, calmState.value.accentRed, 0.01f)
-            assertEquals(CalmLightingStyle.AURORA_SHIMMER, calmState.value.lightingStyle)
-            assertEquals(CalmGlowIntensity.RADIANT, calmState.value.glowIntensity)
-            assertEquals(CalmAnimationPace.STILL, calmState.value.animationPace)
-            assertEquals(CalmBackdropStyle.BREATHING_MIST, calmState.value.backdropStyle)
-        }
-    }
-
-    @Test
     fun `shade mode chips visibly track default and per-app selections independently`() {
         val defaultMode = mutableStateOf(ShadeMode.SILENT)
         val appMode = mutableStateOf(ShadeMode.SILENT)
@@ -1674,48 +1635,6 @@ class ChromeOsUiTest {
         composeRule.runOnIdle {
             assertEquals(ShadeMode.NEPHO_ALERT, defaultMode.value)
             assertEquals(ShadeMode.SILENT, appMode.value)
-        }
-    }
-
-    @Test
-    fun `sound menu tunes every sound by octave and volume for its own page`() {
-        val soundState = mutableStateOf(AmbientSoundSettings())
-
-        composeRule.setContent {
-            MaterialTheme {
-                CalmSoundDialog(
-                    settings = soundState.value,
-                    onSetSettings = { soundState.value = it },
-                    onDismiss = {}
-                )
-            }
-        }
-        composeRule.onNodeWithTag("calm_sound_home_noise_white").assertDoesNotExist()
-        composeRule.onNodeWithTag("calm_sound_home_noise_pink").performScrollTo().performClick()
-        composeRule.onNodeWithTag("calm_sound_home_pad_octave_slider").performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(-2f) }
-        composeRule.onNodeWithTag("calm_sound_home_pad_volume_slider").performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.5f) }
-        composeRule.onNodeWithTag("calm_sound_home_touch_octave_slider").performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
-        composeRule.onNodeWithTag("calm_sound_home_touch_volume_slider").performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(1.5f) }
-        composeRule.onNodeWithTag("calm_sound_home_noise_octave_slider").performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
-        composeRule.onNodeWithTag("calm_sound_home_noise_volume_slider").performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.25f) }
-        composeRule.onNodeWithTag("calm_sound_home_mute_switch").performScrollTo().performClick()
-
-        composeRule.runOnIdle {
-            val settings = soundState.value
-            assertEquals(AmbientNoiseType.PINK, settings.noiseType)
-            assertEquals(-2, settings.padOctaveShift)
-            assertEquals(0.5f, settings.padVolume, 0.01f)
-            assertEquals(2, settings.touchOctaveShift)
-            assertEquals(1.5f, settings.touchVolume, 0.01f)
-            assertEquals(1, settings.noiseOctaveShift)
-            assertEquals(0.25f, settings.noiseVolume, 0.01f)
-            assertFalse(settings.isAudible)
         }
     }
 

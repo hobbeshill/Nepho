@@ -258,7 +258,9 @@ fun ThreadPopupDialog(
     initialStagedGif: CachedGifAttachment? = null,
     isPriorityEligible: Boolean = false,
     isPriorityContact: Boolean = false,
-    onTogglePriority: (() -> Unit)? = null
+    onTogglePriority: (() -> Unit)? = null,
+    isAppPriority: Boolean = false,
+    onToggleAppPriority: (() -> Unit)? = null
 ) {
     if (threadItems.isEmpty()) return
     val latest = threadItems.last()
@@ -414,6 +416,50 @@ fun ThreadPopupDialog(
                 }
 
                 HorizontalDivider(color = BorderHairline)
+
+                if ((isPriorityEligible && onTogglePriority != null) || onToggleAppPriority != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (isPriorityEligible && onTogglePriority != null) {
+                            OutlinedButton(
+                                onClick = onTogglePriority,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("thread_priority_sender_button")
+                            ) {
+                                Text(
+                                    text = if (isPriorityContact) {
+                                        stringResource(R.string.priority_thread_unmark_sender)
+                                    } else {
+                                        stringResource(R.string.priority_thread_mark_sender)
+                                    },
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (onToggleAppPriority != null) {
+                            OutlinedButton(
+                                onClick = onToggleAppPriority,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("thread_priority_app_button")
+                            ) {
+                                Text(
+                                    text = if (isAppPriority) {
+                                        stringResource(R.string.priority_thread_unmark_app)
+                                    } else {
+                                        stringResource(R.string.priority_thread_mark_app)
+                                    },
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
 
                 val timelineNewestFirst = remember(threadItems) { buildThreadTimeline(threadItems) }
                 val listState = rememberLazyListState()

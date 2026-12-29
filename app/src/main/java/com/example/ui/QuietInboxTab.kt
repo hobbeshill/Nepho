@@ -69,11 +69,7 @@ fun LazyListScope.quietInboxSectionItems(
         )
     }
 
-    if (quietNotifications.isEmpty()) {
-        item(key = "quiet_inbox_empty") {
-            QuietInboxEmptyCard(modifier = Modifier.animateItem())
-        }
-    } else {
+    if (quietNotifications.isNotEmpty()) {
         val appGroups = quietNotifications
             .groupBy { it.packageName }
             .entries
@@ -132,7 +128,7 @@ private fun QuietInboxControlBar(
 
     Surface(
         shape = barShape,
-        color = palette.surface,
+        color = palette.accentContainer,
         modifier = modifier
             .fillMaxWidth()
             .clip(barShape)
@@ -142,133 +138,38 @@ private fun QuietInboxControlBar(
                 strokeWidth = 1.dp,
                 intensity = CalmBorderIntensity.SUBTLE
             )
+            .clickable(enabled = !isChecking, onClick = onCheckMessages)
             .testTag("quiet_inbox_bar")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .minimumInteractiveComponentSize()
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .testTag("quiet_pull_messages_button"),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
         ) {
-            Surface(
-                shape = CircleShape,
-                color = palette.elevatedSurface,
-                modifier = Modifier.size(34.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Outlined.NotificationsPaused,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.quiet_inbox_title),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            if (isChecking) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = palette.accent
                 )
-                Text(
-                    text = stringResource(R.string.quiet_inbox_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.Refresh,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(18.dp)
                 )
             }
-
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = palette.accentContainer,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(10.dp))
-                    .calmingLitBorder(
-                        accentColor = palette.accent,
-                        cornerRadius = 10.dp,
-                        strokeWidth = 1.dp,
-                        intensity = CalmBorderIntensity.SUBTLE
-                    )
-                    .clickable(enabled = !isChecking, onClick = onCheckMessages)
-                    .testTag("quiet_pull_messages_button")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    if (isChecking) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp,
-                            color = palette.accent
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                    Text(
-                        text = if (isChecking) {
-                            stringResource(R.string.quiet_inbox_checking)
-                        } else {
-                            stringResource(R.string.quiet_inbox_check_action)
-                        },
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = palette.accent
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuietInboxEmptyCard(modifier: Modifier = Modifier) {
-    val palette = LocalNephoPalette.current
-    val cardShape = RoundedCornerShape(18.dp)
-
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .calmingLitBorder(
-                accentColor = palette.accent,
-                cornerRadius = 18.dp,
-                strokeWidth = 1.dp,
-                intensity = CalmBorderIntensity.SUBTLE
-            )
-            .testTag("quiet_empty_card"),
-        shape = cardShape,
-        colors = CardDefaults.cardColors(containerColor = palette.surface)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
             Text(
-                text = stringResource(R.string.quiet_inbox_empty_title),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = stringResource(R.string.quiet_inbox_empty_body),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = stringResource(
+                    if (isChecking) R.string.quiet_inbox_checking else R.string.quiet_inbox_check_action
+                ),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = palette.accent
             )
         }
     }

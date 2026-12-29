@@ -32,10 +32,10 @@ import com.example.data.ShadeMode
 import com.example.data.SupportedApp
 import com.example.data.UndoDismissBatch
 import com.example.data.isNativeReplyActionLabel
-import com.example.data.local.CalmSoundPrefs
 import com.example.data.local.CalmVisualPrefs
 import com.example.data.local.CaptureDiagnosticEntity
 import com.example.data.local.HomeSectionId
+import com.example.launcher.HostedWidgets
 import com.example.data.local.HomeSectionPrefs
 import com.example.data.local.PulseDatabase
 import com.example.data.local.TaskItemEntity
@@ -123,6 +123,18 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     private val mediaController = MediaPlaybackController(application)
     val mediaPlaybackState: StateFlow<MediaPlaybackState> = mediaController.state
 
+    /** Most recent album art seen from the player; kept after the media session ends. */
+    private val _lastArtwork = MutableStateFlow<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    val lastArtwork: StateFlow<androidx.compose.ui.graphics.ImageBitmap?> = _lastArtwork.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            mediaController.state.collect { state ->
+                state.artworkBitmap?.let { _lastArtwork.value = it }
+            }
+        }
+    }
+
     private val _installedApps = MutableStateFlow<List<LauncherAppInfo>>(emptyList())
     val installedApps: StateFlow<List<LauncherAppInfo>> = _installedApps.asStateFlow()
 
@@ -134,19 +146,40 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         repository.sessionPreferences.homeSectionsFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeSectionPrefs())
 
+    val drawerHeights: StateFlow<Map<String, Float>> =
+        repository.sessionPreferences.drawerHeightsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    val gesturePrefs: StateFlow<com.example.data.GesturePrefs> =
+        repository.sessionPreferences.gesturePrefsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.example.data.GesturePrefs())
+
+    fun setGestureAction(
+        gesture: com.example.data.HomeGesture,
+        action: com.example.data.GestureAction,
+        packageName: String? = null
+    ) {
+        viewModelScope.launch { repository.sessionPreferences.setGestureAction(gesture, action, packageName) }
+    }
+
+    fun setDrawerHeight(key: String, heightDp: Float?) {
+        viewModelScope.launch { repository.sessionPreferences.setDrawerHeight(key, heightDp) }
+    }
+
+    val hostedWidgetIds: StateFlow<List<Int>> =
+        repository.sessionPreferences.hostedWidgetIdsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun removeHostedWidget(id: Int) {
+        viewModelScope.launch {
+            HostedWidgets.host(getApplication()).deleteAppWidgetId(id)
+            repository.sessionPreferences.removeHostedWidgetId(id)
+        }
+    }
+
     val calmVisualPrefs: StateFlow<CalmVisualPrefs> =
         repository.sessionPreferences.calmVisualPrefsFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalmVisualPrefs())
-
-    val calmSoundPrefs: StateFlow<CalmSoundPrefs> =
-        repository.sessionPreferences.calmSoundPrefsFlow
-            .stateIn(
-                viewModelScope,
-                SharingStarted.WhileSubscribed(5_000),
-                CalmSoundPrefs().let {
-                    it.copy(home = it.home.copy(muted = true))
-                }
-            )
 
     val priorityShieldPrefs: StateFlow<PriorityShieldPrefs> =
         repository.sessionPreferences.priorityShieldPrefsFlow
@@ -198,12 +231,6 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     fun setCalmVisualPrefs(calmPrefs: CalmVisualPrefs) {
         viewModelScope.launch {
             repository.sessionPreferences.setCalmVisualPrefs(calmPrefs)
-        }
-    }
-
-    fun setCalmSoundPrefs(soundPrefs: CalmSoundPrefs) {
-        viewModelScope.launch {
-            repository.sessionPreferences.setCalmSoundPrefs(soundPrefs)
         }
     }
 
@@ -515,6 +542,12 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleTaskImportant(task: TaskItemEntity) {
+        viewModelScope.launch {
+            repository.setTaskImportant(task.id, !task.isImportant)
+        }
+    }
+
     fun updateTaskText(taskId: Long, text: String) {
         viewModelScope.launch {
             repository.updateTaskText(taskId, text)
@@ -647,6 +680,17 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     fun onHomeButtonPressed() {
         _appSearchQuery.value = ""
         _homePressedEvents.tryEmit(Unit)
+        minimizeAllHomeSections()
+    }
+
+    private fun minimizeAllHomeSections() {
+        viewModelScope.launch {
+            val current = repository.sessionPreferences.homeSectionsFlow.first()
+            val all = HomeSectionId.entries.toSet()
+            if (current.minimizedSections != all) {
+                repository.sessionPreferences.setHomeSections(current.copy(minimizedSections = all))
+            }
+        }
     }
 
     fun refreshLauncherState() {
@@ -863,6 +907,18 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         _appSearchQuery.value = query
     }
 
+    fun launchGestureApp(packageName: String) {
+        val ctx = getApplication<Application>()
+        if (!LauncherAppCatalog.launchPackage(ctx, packageName)) {
+            emitSnackbar(
+                ctx.getString(
+                    R.string.open_app_unavailable,
+                    _installedApps.value.firstOrNull { it.packageName == packageName }?.label ?: packageName
+                )
+            )
+        }
+    }
+
     fun launchInstalledApp(app: LauncherAppInfo) {
         val ctx = getApplication<Application>()
         if (!LauncherAppCatalog.launchApp(ctx, app)) {
@@ -1064,6 +1120,12 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             Log.w(TAG, "Unable to open URL $url", e)
             emitSnackbar(ctx.getString(R.string.updates_browser_unavailable))
         }
+    }
+
+    fun searchGoogle(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        openExternalUrl("https://www.google.com/search?q=" + Uri.encode(trimmed))
     }
 
     fun copyToClipboard(label: String, text: String, confirmationMessage: String) {

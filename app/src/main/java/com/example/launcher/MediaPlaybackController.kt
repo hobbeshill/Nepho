@@ -221,7 +221,9 @@ class MediaPlaybackController(private val appContext: Context) {
                 hasTitle = !title.isNullOrBlank()
             )
         }
-        val bestIndex = selectBestControllerIndex(candidates, preferredPackage)
+        // With no music player chosen the drawer stays in its idle state instead of latching onto
+        // whichever app happens to hold a media session.
+        val bestIndex = if (preferredPackage.isNullOrBlank()) -1 else selectBestControllerIndex(candidates, preferredPackage)
         val best = controllers.getOrNull(bestIndex)
 
         if (activeController?.sessionToken != best?.sessionToken) {

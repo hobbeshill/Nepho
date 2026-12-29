@@ -222,7 +222,8 @@
     <!-- A-Z App Drawer -->
     <string name="drawer_section_title">Apps</string>
     <string name="drawer_app_count">%1$d installed</string>
-    <string name="drawer_search_hint">Type to search apps…</string>
+    <string name="drawer_search_hint">Search apps or Google…</string>
+    <string name="drawer_search_google">Search Google</string>
     <string name="drawer_clear_search">Clear app search</string>
     <string name="drawer_empty_search">No installed apps match “%1$s”.</string>
     <string name="drawer_empty_installed">No launchable apps detected.</string>
@@ -352,6 +353,18 @@
     <string name="calm_monochrome_label">Monochrome app icons</string>
     <string name="calm_monochrome_desc">Desaturate app icons across Home, Dock, and Feed</string>
     <string name="calm_hide_counts_label">Hide numeric counts</string>
+    <string name="gestures_section_title">Gestures &amp; taps</string>
+    <string name="gesture_double_tap">Double tap</string>
+    <string name="gesture_swipe_left">Swipe left</string>
+    <string name="gesture_swipe_right">Swipe right</string>
+    <string name="gesture_long_press">Long press</string>
+    <string name="gesture_action_none">Do nothing</string>
+    <string name="gesture_action_screen_off">Turn screen off</string>
+    <string name="gesture_action_google_search">Google search</string>
+    <string name="gesture_action_app_drawer">Open app drawer</string>
+    <string name="gesture_action_launch_app">Open an app…</string>
+    <string name="gesture_pick_app_title">Choose an app</string>
+    <string name="gesture_action_check_messages">Check messages</string>
     <string name="calm_hide_counts_desc">Replace unread and badge numbers with subtle dots</string>
     <string name="calm_inbox_new_activity">New activity</string>
     <string name="calm_inbox_reviewed">Reviewed</string>
@@ -390,6 +403,11 @@
     <string name="calm_preview_title">Live Calm Atmosphere</string>
     <string name="calm_preview_subtitle">Synchronized border glow &amp; ambient motion</string>
     <string name="calm_color_title">Accent &amp; ambient color</string>
+    <string name="calm_effect_color_title">Bokeh &amp; particle color</string>
+    <string name="calm_effect_color_reset">Reset particle color</string>
+    <string name="calm_background_title">Background &amp; drawers</string>
+    <string name="calm_background_reset">Reset background color</string>
+    <string name="calm_drawer_opacity">Drawer opacity: %1$d%%</string>
     <string name="calm_color_red">Red: %1$d</string>
     <string name="calm_color_green">Green: %1$d</string>
     <string name="calm_color_blue">Blue: %1$d</string>
@@ -444,6 +462,10 @@
     <string name="priority_bar_manage_action">Priority</string>
     <string name="priority_pull_revealed_toast">Checked Quiet inbox — %1$d shown</string>
     <string name="priority_pull_none_toast">Quiet inbox is up to date</string>
+    <string name="priority_thread_mark_sender">Make sender priority</string>
+    <string name="priority_thread_unmark_sender">Remove sender priority</string>
+    <string name="priority_thread_mark_app">Make app priority</string>
+    <string name="priority_thread_unmark_app">Remove app priority</string>
     <string name="priority_added_toast">Marked %1$s as Priority (%2$s)</string>
     <string name="priority_removed_toast">Removed %1$s from Priority</string>
     <string name="priority_held_capture_toast">Saved quietly in Quiet tab</string>
@@ -462,56 +484,7 @@
     <string name="calm_starlight_desc">Soft glowing light motes drifting slowly behind your home screen</string>
     <string name="calm_touch_ripples_label">Touch &amp; pull ripple glow</string>
     <string name="calm_touch_ripples_desc">Gentle expanding halo on touch and when pulling for messages</string>
-    <string name="calm_touch_sounds_label">Soothing touch sounds</string>
-    <string name="calm_touch_sounds_desc">Gentle tones on every touch with soft ambient pad chords woven from the same notes</string>
-    <string name="action_home_sound_settings">Home sound settings</string>
     <string name="calm_preview_tap_subtitle">Tap here to test touch ripples • Live starlight &amp; border glow</string>
-    <string name="calm_sound_pad_octave_label">Pad octave: %1$d</string>
-    <string name="calm_sound_pad_octave_desc">Extra octave shift for the ambient pads only, added on top of the all-sound octave.</string>
-    <string name="calm_sound_touch_label">Touch sounds</string>
-    <string name="calm_sound_touch_octave_label">Touch octave: %1$d</string>
-    <string name="calm_sound_touch_octave_desc">Extra octave shift for touch tones and touch chords only, added on top of the all-sound octave.</string>
-    <string name="calm_sound_touch_volume_label">Touch volume: %1$d%%</string>
-    <string name="calm_sound_touch_volume_desc">Loudness of touch tones and touch chords only. Ranges from silent up to double strength.</string>
-    <string name="calm_sound_home_header">Home screen</string>
-    <string name="calm_sound_pads_label">Deep ambient pads</string>
-    <string name="calm_sound_pad_volume_label">Pad volume: %1$d%%</string>
-    <string name="calm_sound_pad_volume_desc">Loudness of the ambient pad chords only — the noise layer is unaffected</string>
-    <string name="calm_sound_home_pads_desc">Slow, very low chords drifting into one another while the home screen is visible</string>
-    <string name="calm_sound_noise_label">Noise layer</string>
-    <string name="calm_sound_noise_off">Off</string>
-    <string name="calm_sound_noise_brown">Deep brown noise</string>
-    <string name="calm_sound_noise_pink">Pink noise</string>
-    <string name="calm_sound_noise_rain">Gentle rain</string>
-    <string name="calm_sound_noise_ocean">Ocean waves</string>
-    <string name="calm_sound_noise_wind">Soft wind</string>
-    <string name="calm_sound_presets_sleep">Sleep presets</string>
-    <string name="calm_sound_preset_deep_sleep">Deep sleep</string>
-    <string name="calm_sound_preset_rainy_night">Rainy night</string>
-    <string name="calm_sound_preset_ocean_drift">Ocean drift</string>
-    <string name="calm_sound_preset_forest_wind">Forest wind</string>
-    <string name="calm_sound_preset_soft_static">Soft static</string>
-    <string name="calm_sound_preset_singing_bowls">Singing bowls</string>
-    <string name="calm_sound_preset_calm_shore">Calm shore</string>
-    <string name="calm_sound_preset_mountain_air">Mountain air</string>
-    <string name="calm_sound_preset_gentle_rain">Gentle rain</string>
-    <string name="calm_sound_preset_pure_stillness">Pure stillness</string>
-    <string name="calm_sound_bowls_label">Singing bowls</string>
-    <string name="calm_sound_bowls_desc">A soft bowl strike every 10 to 20 seconds, ringing out slowly.</string>
-    <string name="calm_sound_bowl_volume_label">Bowl volume: %1$d%%</string>
-    <string name="calm_sound_bowl_volume_desc">Loudness of the singing bowls only. Ranges from silent up to double strength.</string>
-    <string name="calm_sound_noise_octave_label">Noise octave: %1$d</string>
-    <string name="calm_sound_noise_octave_desc">Extra octave shift for the noise layer only, added on top of the all-sound octave. Slide left for deeper noise or right for brighter noise.</string>
-    <string name="calm_sound_noise_volume_label">Noise volume: %1$d%%</string>
-    <string name="calm_sound_noise_volume_desc">Loudness of the noise layer only — the pad chords are unaffected. Ranges from silent up to double strength.</string>
-    <string name="calm_sound_mute_label">Mute all sounds</string>
-    <string name="calm_sound_mute_desc">Silence the soundscape and touch sounds without changing their settings</string>
-    <string name="calm_sound_octave_label">All sound octaves: %1$d</string>
-    <string name="calm_sound_octave_desc">Pads and touch sounds start in a deep bass register. Slide left for deeper sounds or right for higher sounds. Shifts pads, touch sounds, and noise together; each sound below can then be adjusted on its own.</string>
-    <string name="ambient_sound_playback_failed">Nepho couldn’t play ambient audio. Try unmuting again or restart the app.</string>
-    <string name="ambient_sound_channel_name">Ambient sleep sounds</string>
-    <string name="ambient_sound_notification_title">Nepho ambient sounds</string>
-    <string name="ambient_sound_notification_text">Playing in the background. Open Nepho to change sound settings.</string>
     <string name="reflection_category_wisdom">Wisdom</string>
     <string name="reflection_category_breathe">Breathe</string>
     <string name="reflection_category_calm_note">Calm Note</string>
@@ -563,11 +536,8 @@
     <string name="tab_priority">Priority</string>
     <string name="tab_quiet">Quiet</string>
     <string name="quiet_inbox_title">Quiet Inbox</string>
-    <string name="quiet_inbox_subtitle">Non-priority messages — check at your own pace</string>
-    <string name="quiet_inbox_check_action">Check</string>
+    <string name="quiet_inbox_check_action">Check messages</string>
     <string name="quiet_inbox_checking">Checking…</string>
-    <string name="quiet_inbox_empty_title">Your quiet space</string>
-    <string name="quiet_inbox_empty_body">Non-priority messages stay completely separate here with no alerts or nudges. Pull down or tap Check whenever you want to look.</string>
 
     <!-- Collapsible Tasks Drawer & Priority Inbox Waiting Cue -->
     <string name="home_section_tasks">Tasks</string>
@@ -585,6 +555,8 @@
     <string name="tasks_delete_desc">Delete task</string>
     <string name="app_action_clear_data">App info (clear data, uninstall)</string>
     <string name="app_action_notifications">Notification settings</string>
+    <string name="tasks_mark_important_desc">Mark task important</string>
+    <string name="tasks_unmark_important_desc">Remove important mark</string>
     <string name="tasks_edit_title">Edit task</string>
     <string name="tasks_edit_save">Save</string>
     <string name="tasks_edit_cancel">Cancel</string>
@@ -601,6 +573,14 @@
     <string name="card_reply_cue">Reply</string>
     <string name="reply_fallback_opened_toast">Opened %1$s to complete your reply</string>
     <string name="reply_failed_toast">Unable to send reply right now. Open %1$s to reply.</string>
+    <string name="widget_remove_title">Remove %1$s?</string>
+    <string name="widget_remove_message">This removes the widget drawer from your home screen.</string>
+    <string name="widget_remove_confirm">Remove</string>
+    <string name="widget_remove_cancel">Cancel</string>
+    <string name="widget_unavailable">Widget unavailable</string>
+    <string name="widget_expand">Expand %1$s</string>
+    <string name="widget_collapse">Collapse %1$s</string>
+    <string name="widget_remove">Remove %1$s</string>
 </resources>
 
 
