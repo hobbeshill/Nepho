@@ -293,6 +293,9 @@ interface PulseDao {
         }
     }
 
+    @Query("UPDATE tasks SET isImportant = :important WHERE id = :id")
+    suspend fun setTaskImportant(id: Long, important: Boolean)
+
     @Query("UPDATE tasks SET text = :text WHERE id = :id")
     suspend fun updateTaskText(id: Long, text: String)
 
