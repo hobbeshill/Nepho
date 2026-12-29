@@ -437,7 +437,11 @@ private fun StarredAppGroupHeader(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onOpenApp() }
+                    .testTag("starred_open_app_${representative.packageName}")
             ) {
                 SupportedAppIcon(
                     app = app,
@@ -449,10 +453,6 @@ private fun StarredAppGroupHeader(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { onOpenApp() }
-                            .testTag("starred_open_app_${representative.packageName}")
                     ) {
                         Text(
                             text = representative.appLabel,
@@ -665,8 +665,10 @@ private fun StarredNotificationCard(
                             style = MaterialTheme.typography.labelMedium,
                             color = appBorderColor,
                             modifier = Modifier
+                                .fillMaxWidth()
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable { onOpenApp() }
+                                .padding(vertical = 4.dp)
                                 .testTag("starred_card_open_app_${item.key}")
                         )
                         Text(

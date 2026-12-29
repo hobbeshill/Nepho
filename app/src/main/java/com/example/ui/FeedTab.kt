@@ -559,7 +559,11 @@ internal fun AppGroupHeader(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onOpenApp() }
+                    .testTag("open_app_${representative.packageName}")
             ) {
                 SupportedAppIcon(
                     app = app,
@@ -571,10 +575,6 @@ internal fun AppGroupHeader(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { onOpenApp() }
-                            .testTag("open_app_${representative.packageName}")
                     ) {
                         Text(
                             text = representative.appLabel,
@@ -858,16 +858,18 @@ private fun NotificationFeedCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onOpenApp() }
+                                .padding(vertical = 4.dp)
+                                .testTag("card_open_app_${item.key}")
                         ) {
                             Text(
                                 text = item.appLabel,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = appBorderColor,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable { onOpenApp() }
-                                    .testTag("card_open_app_${item.key}")
+                                color = appBorderColor
                             )
                             if (!item.isRead) {
                                 Box(
