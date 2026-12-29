@@ -349,6 +349,9 @@ fun ThreadPopupDialog(
                     ) {
                         SupportedAppIcon(
                             app = app,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onOpenApp(sourceItem) },
                             size = 36.dp,
                             cornerRadius = 10.dp
                         )
@@ -357,8 +360,10 @@ fun ThreadPopupDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier
+                                    .fillMaxWidth()
                                     .clip(RoundedCornerShape(6.dp))
                                     .clickable { onOpenApp(sourceItem) }
+                                    .padding(vertical = 4.dp)
                                     .testTag("thread_open_app")
                             ) {
                                 Text(
