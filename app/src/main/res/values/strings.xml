@@ -55,6 +55,8 @@
     <string name="source_delete_fallback">%1$d alert(s) dismissed only; source deletion was unavailable or failed.</string>
     <string name="source_action_failed">The source app action could not be completed.</string>
     <string name="source_message_unavailable">The source app’s message link is unavailable in Nepho.</string>
+    <string name="source_message_fallback">Message link unavailable. Opened %1$s; find the message there.</string>
+    <string name="source_message_app_unavailable">Message link unavailable and couldn’t open %1$s.</string>
     <string name="action_open_source_message">Open the original notification in %1$s</string>
     <string name="action_open_browser">Open in Browser</string>
     <string name="action_copy_link">Copy Link</string>

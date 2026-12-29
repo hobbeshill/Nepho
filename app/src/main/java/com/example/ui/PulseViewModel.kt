@@ -13,6 +13,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.util.Log
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -1671,13 +1672,27 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openSourceApp(item: PulseNotificationItem?) {
-        if (item == null) {
+        openSourceApp(item, item)
+    }
+
+    fun openSourceApp(item: PulseNotificationItem?, sourceApp: PulseNotificationItem?) {
+        val app = item ?: sourceApp
+        if (app == null) {
             emitSnackbar(getApplication<Application>().getString(R.string.source_message_unavailable))
             return
         }
         viewModelScope.launch {
-            if (repository.openSourceConversationAndClear(item.key)) return@launch
-            emitSnackbar(getApplication<Application>().getString(R.string.source_message_unavailable))
+            if (item != null && repository.openSourceConversationAndClear(item.key)) return@launch
+            val context = getApplication<Application>()
+            if (repository.launchSourceApp(app.packageName)) {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.source_message_fallback, app.appLabel),
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                emitSnackbar(context.getString(R.string.source_message_app_unavailable, app.appLabel))
+            }
         }
     }
 

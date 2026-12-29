@@ -7,11 +7,15 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Looper
 import android.os.Process
 import androidx.work.testing.WorkManagerTestInitHelper
 import android.service.notification.StatusBarNotification
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.PulseRepository
+import com.example.data.PulseNotificationItem
 import com.example.data.SupportedApp
 import com.example.data.pulseThreadId
 import com.example.notifications.NephoNotificationListener
@@ -22,6 +26,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,6 +36,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 
 /**
  * Covers recovery of tap-to-open-thread after the in-memory PendingIntent handles are lost
@@ -39,6 +45,100 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ThreadOpenRecoveryTest {
+
+    private fun message(key: String, packageName: String = "com.custom.chatapp") =
+        PulseNotificationItem(
+            key = key, notificationId = 1, packageName = packageName, appLabel = "Chat",
+            title = "Alex", body = "Message", postTime = System.currentTimeMillis(),
+            isRead = false, isDismissed = false, canReply = false, secondaryActions = emptyList(),
+            replies = emptyList(), urls = emptyList(), sourceChannel = "LISTENER"
+        )
+
+    private fun addChatLauncher(context: Context): ComponentName {
+        val component = ComponentName("com.custom.chatapp", "MainActivity")
+        val packageManager = shadowOf(context.packageManager)
+        packageManager.addActivityIfNotPresent(component)
+        packageManager.addIntentFilterForActivity(
+            component,
+            IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
+        )
+        return component
+    }
+
+    private fun createViewModel(context: android.app.Application): Pair<ViewModelStore, PulseViewModel> {
+        val store = ViewModelStore()
+        val factory = ViewModelProvider.AndroidViewModelFactory(context)
+        return store to ViewModelProvider(store, factory)[PulseViewModel::class.java]
+    }
+
+    @Test
+    fun `missing and expired message links open the source app without dismissing the message`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        val component = addChatLauncher(context)
+        val repo = PulseRepository.getInstance(context)
+        repo.resetSession()
+        val item = message("fallback-message")
+        repo.ingestNotification(
+            item.key, item.notificationId, item.packageName, item.appLabel, item.title, item.body,
+            item.postTime, false, emptyList(), item.sourceChannel
+        )
+        val (store, viewModel) = createViewModel(context)
+        try {
+            viewModel.openSourceApp(item)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(component, shadowOf(context).nextStartedActivity.component)
+            assertEquals(context.getString(R.string.source_message_fallback, item.appLabel), ShadowToast.getTextOfLatestToast())
+            assertFalse(repo.getNotificationByKey(item.key)!!.isDismissed)
+
+            val expired = PendingIntent.getActivity(
+                context, 7350, Intent(context, MainActivity::class.java).setAction("open.expired.fallback"),
+                PendingIntent.FLAG_IMMUTABLE
+            )
+            expired.cancel()
+            repo.registerContentIntent(item.key, expired)
+            viewModel.openSourceApp(item)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(component, shadowOf(context).nextStartedActivity.component)
+            assertFalse(repo.getNotificationByKey(item.key)!!.isDismissed)
+        } finally {
+            store.clear()
+            repo.resetSession()
+        }
+    }
+
+    @Test
+    fun `missing selected message opens its thread source app instead of another message`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        val component = addChatLauncher(context)
+        val (store, viewModel) = createViewModel(context)
+        try {
+            viewModel.openSourceApp(null, message("other-thread-message"))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(component, shadowOf(context).nextStartedActivity.component)
+            assertEquals(context.getString(R.string.source_message_fallback, "Chat"), ShadowToast.getTextOfLatestToast())
+        } finally {
+            store.clear()
+        }
+    }
+
+    @Test
+    fun `unavailable message link and source app reports failure`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        val (store, viewModel) = createViewModel(context)
+        try {
+            val item = message("missing-app-message", "com.example.not.installed")
+            val event = async(start = CoroutineStart.UNDISPATCHED) { viewModel.snackbarEvents.first() }
+            viewModel.openSourceApp(item)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(context.getString(R.string.source_message_app_unavailable, item.appLabel), withTimeout(5_000) { event.await() }.message)
+            assertEquals(null, shadowOf(context).nextStartedActivity)
+        } finally {
+            store.clear()
+        }
+    }
 
     @Test
     fun `missing selected message reports that its source link is unavailable`() = runBlocking {

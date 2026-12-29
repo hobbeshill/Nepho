@@ -541,7 +541,7 @@ fun NephoApp(
                 threadTargetId = null
                 threadSourceKey = null
             },
-            onOpenApp = viewModel::openSourceApp,
+            onOpenApp = { item -> viewModel.openSourceApp(item, latestThreadItem) },
             sourceItem = allNotifications.firstOrNull {
                 it.key == threadSourceKey && it.threadId == threadTargetId
             },
