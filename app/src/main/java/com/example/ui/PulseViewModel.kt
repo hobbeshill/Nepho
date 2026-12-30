@@ -1605,6 +1605,11 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         deleteNotifications(listOf(key))
     }
 
+    /** Removes the notification from Nepho only; never asks the source app to delete the message. */
+    fun dismissNotificationLocally(key: String) {
+        viewModelScope.launch { repository.dismissNotification(key) }
+    }
+
     fun deleteNotifications(keys: List<String>) {
         viewModelScope.launch {
             val results = keys.distinct().mapNotNull { repository.deleteFromSourceAndDismiss(it) }
