@@ -390,13 +390,16 @@ internal fun OnboardingIntakeBanner(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            accent.copy(alpha = 0.16f),
-                            MidnightSurface
+                .then(
+                    if (LocalCalmVisualPrefs.current.gameBoyMode) {
+                        Modifier.background(LocalNephoPalette.current.surface)
+                    } else {
+                        Modifier.background(
+                            Brush.linearGradient(
+                                colors = listOf(accent.copy(alpha = 0.16f), MidnightSurface)
+                            )
                         )
-                    )
+                    }
                 )
                 .padding(16.dp)
         ) {

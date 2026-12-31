@@ -156,7 +156,7 @@ fun Modifier.calmBlueLightingBackdrop(
     lighting: CalmBlueLightingState,
     palette: NephoPalette
 ): Modifier = composed {
-    if (!lighting.active) return@composed this
+    if (!lighting.active || LocalCalmVisualPrefs.current.gameBoyMode) return@composed this
     val sharedPhase = LocalCalmLightingPhase.current
     this.drawBehind {
         if (size.width <= 0f || size.height <= 0f) return@drawBehind
@@ -204,7 +204,7 @@ fun Modifier.priorityEmeraldWaveBackdrop(
     active: Boolean,
     palette: NephoPalette
 ): Modifier = composed {
-    if (!active) return@composed this
+    if (!active || LocalCalmVisualPrefs.current.gameBoyMode) return@composed this
     val sharedPhase = LocalCalmLightingPhase.current
     this.drawBehind {
         if (size.width <= 0f || size.height <= 0f) return@drawBehind
