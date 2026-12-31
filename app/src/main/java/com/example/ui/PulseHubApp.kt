@@ -1356,7 +1356,8 @@ fun NephoApp(
                     .ambientCalmBackdrop(palette = palette)
                     .albumArtBackdrop(
                         artwork = mediaPlaybackState.artworkBitmap ?: lastArtwork,
-                        angle = backdropAngle
+                        angle = backdropAngle,
+                        alpha = if (LocalCalmVisualPrefs.current.gameBoyMode) 0.5f else 0.4f
                     )
                     .calmTouchRippleOverlay(
                         controller = touchRippleController,

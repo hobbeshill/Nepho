@@ -145,7 +145,7 @@ private val GameBoyPalette = NephoPalette(
     emeraldContainer = GameBoyLight,
     crimson = GameBoyDarkest,
     crimsonContainer = GameBoyLight,
-    calmBlue = GameBoyDark,
+    calmBlue = GameBoyDarkest,
     calmBlueBright = GameBoyDarkest,
     calmBlueDeep = GameBoyDarkest,
     calmBlueSurface = GameBoyLight
@@ -169,7 +169,7 @@ private val GameBoyColorScheme = lightColorScheme(
     surface = GameBoyLightest,
     onSurface = GameBoyDarkest,
     surfaceVariant = GameBoyLight,
-    onSurfaceVariant = GameBoyDark,
+    onSurfaceVariant = GameBoyDarkest,
     surfaceContainerLowest = GameBoyLightest,
     surfaceContainerLow = GameBoyLightest,
     surfaceContainer = GameBoyLightest,
@@ -199,8 +199,8 @@ private fun Typography.toPixelTypography(): Typography {
     fun androidx.compose.ui.text.TextStyle.pixel() = copy(
         fontFamily = PixelFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = fontSize.scaled(0.7f),
-        lineHeight = lineHeight.scaled(0.95f),
+        fontSize = fontSize.scaled(0.85f),
+        lineHeight = lineHeight.scaled(1.1f),
         letterSpacing = 0.sp
     )
     return copy(
@@ -229,6 +229,12 @@ half4 main(float2 coord) {
     float2 snapped = (floor(coord / cell) + 0.5) * cell;
     half4 src = content.eval(snapped);
     half l = dot(src.rgb, half3(0.2126, 0.7152, 0.0722));
+    // 2x2 ordered dither (+/-0.075) turns photo and album-art gradients into shaded pixel patterns
+    // while leaving flat palette colors untouched.
+    float2 g = floor(coord / cell);
+    float b = mod(g.x, 2.0) + 2.0 * mod(g.y, 2.0);
+    float t = (b < 0.5 ? 0.0 : (b < 1.5 ? 2.0 : (b < 2.5 ? 3.0 : 1.0))) / 4.0 + 0.125;
+    l += half((t - 0.5) * 0.2);
     half3 outc = l > 0.81 ? c0 : (l > 0.52 ? c1 : (l > 0.21 ? c2 : c3));
     return half4(outc, 1.0);
 }
@@ -268,7 +274,7 @@ fun NephoTheme(
             shapes = if (gameBoy) GameBoyShapes else Shapes()
         ) {
             if (gameBoy) {
-                val cellPx = with(LocalDensity.current) { 2.dp.toPx() }
+                val cellPx = with(LocalDensity.current) { 1.dp.toPx() }
                 Box(Modifier.fillMaxSize().gameBoyScreen(cellPx)) { content() }
             } else {
                 content()
