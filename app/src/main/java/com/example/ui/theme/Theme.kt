@@ -1,7 +1,27 @@
 package com.example.ui.theme
 
+import android.graphics.RuntimeShader
+import android.os.Build
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import com.example.R
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -102,19 +122,157 @@ val MonochromeIconColorFilter: ColorFilter = ColorFilter.colorMatrix(
     }
 )
 
+// Four-shade palette of the original unlit DMG Game Boy screen.
+val GameBoyLightest = Color(0xFFE0F8D0)
+val GameBoyLight = Color(0xFF88C070)
+val GameBoyDark = Color(0xFF346856)
+val GameBoyDarkest = Color(0xFF081820)
+
+private val GameBoyPalette = NephoPalette(
+    isCalmMode = true,
+    background = GameBoyLightest,
+    surface = GameBoyLightest,
+    elevatedSurface = GameBoyLight,
+    highSurface = GameBoyLight,
+    border = GameBoyDarkest,
+    accent = GameBoyDarkest,
+    accentContainer = GameBoyLight,
+    secondaryAccent = GameBoyDark,
+    secondaryContainer = GameBoyLight,
+    amber = GameBoyDarkest,
+    amberContainer = GameBoyLight,
+    emerald = GameBoyDarkest,
+    emeraldContainer = GameBoyLight,
+    crimson = GameBoyDarkest,
+    crimsonContainer = GameBoyLight,
+    calmBlue = GameBoyDark,
+    calmBlueBright = GameBoyDarkest,
+    calmBlueDeep = GameBoyDarkest,
+    calmBlueSurface = GameBoyLight
+)
+
+private val GameBoyColorScheme = lightColorScheme(
+    primary = GameBoyDarkest,
+    onPrimary = GameBoyLightest,
+    primaryContainer = GameBoyLight,
+    onPrimaryContainer = GameBoyDarkest,
+    secondary = GameBoyDark,
+    onSecondary = GameBoyLightest,
+    secondaryContainer = GameBoyLight,
+    onSecondaryContainer = GameBoyDarkest,
+    tertiary = GameBoyDark,
+    onTertiary = GameBoyLightest,
+    tertiaryContainer = GameBoyLight,
+    onTertiaryContainer = GameBoyDarkest,
+    background = GameBoyLightest,
+    onBackground = GameBoyDarkest,
+    surface = GameBoyLightest,
+    onSurface = GameBoyDarkest,
+    surfaceVariant = GameBoyLight,
+    onSurfaceVariant = GameBoyDark,
+    surfaceContainerLowest = GameBoyLightest,
+    surfaceContainerLow = GameBoyLightest,
+    surfaceContainer = GameBoyLightest,
+    surfaceContainerHigh = GameBoyLight,
+    surfaceContainerHighest = GameBoyLight,
+    outline = GameBoyDarkest,
+    outlineVariant = GameBoyDark,
+    error = GameBoyDarkest,
+    onError = GameBoyLightest,
+    errorContainer = GameBoyLight,
+    onErrorContainer = GameBoyDarkest
+)
+
+val PixelFontFamily = FontFamily(Font(R.font.press_start_2p, FontWeight.Normal))
+
+private val GameBoyShapes = Shapes(
+    extraSmall = RectangleShape,
+    small = RectangleShape,
+    medium = RectangleShape,
+    large = RectangleShape,
+    extraLarge = RectangleShape
+)
+
+private fun TextUnit.scaled(factor: Float): TextUnit = if (isSpecified) this * factor else this
+
+private fun Typography.toPixelTypography(): Typography {
+    fun androidx.compose.ui.text.TextStyle.pixel() = copy(
+        fontFamily = PixelFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = fontSize.scaled(0.7f),
+        lineHeight = lineHeight.scaled(0.95f),
+        letterSpacing = 0.sp
+    )
+    return copy(
+        displayLarge = displayLarge.pixel(), displayMedium = displayMedium.pixel(),
+        displaySmall = displaySmall.pixel(), headlineLarge = headlineLarge.pixel(),
+        headlineMedium = headlineMedium.pixel(), headlineSmall = headlineSmall.pixel(),
+        titleLarge = titleLarge.pixel(), titleMedium = titleMedium.pixel(),
+        titleSmall = titleSmall.pixel(), bodyLarge = bodyLarge.pixel(),
+        bodyMedium = bodyMedium.pixel(), bodySmall = bodySmall.pixel(),
+        labelLarge = labelLarge.pixel(), labelMedium = labelMedium.pixel(),
+        labelSmall = labelSmall.pixel()
+    )
+}
+
+private val GameBoyTypography = PulseTypography.toPixelTypography()
+
+// Snaps the screen to a coarse pixel grid and maps every pixel to one of the four DMG shades.
+private const val GAME_BOY_SHADER = """
+uniform shader content;
+uniform float cell;
+const half3 c0 = half3(0.878, 0.973, 0.816);
+const half3 c1 = half3(0.533, 0.753, 0.439);
+const half3 c2 = half3(0.204, 0.408, 0.337);
+const half3 c3 = half3(0.031, 0.094, 0.125);
+half4 main(float2 coord) {
+    float2 snapped = (floor(coord / cell) + 0.5) * cell;
+    half4 src = content.eval(snapped);
+    half l = dot(src.rgb, half3(0.2126, 0.7152, 0.0722));
+    half3 outc = l > 0.81 ? c0 : (l > 0.52 ? c1 : (l > 0.21 ? c2 : c3));
+    return half4(outc, 1.0);
+}
+"""
+
+@androidx.annotation.RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun gameBoyRenderEffect(cellPx: Float): androidx.compose.ui.graphics.RenderEffect {
+    val shader = RuntimeShader(GAME_BOY_SHADER)
+    shader.setFloatUniform("cell", cellPx)
+    return android.graphics.RenderEffect
+        .createRuntimeShaderEffect(shader, "content")
+        .asComposeRenderEffect()
+}
+
+private fun Modifier.gameBoyScreen(cellPx: Float): Modifier =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        graphicsLayer {
+            renderEffect = gameBoyRenderEffect(cellPx)
+        }
+    } else {
+        this
+    }
+
 @Composable
 fun NephoTheme(
     calmPrefs: CalmVisualPrefs = CalmVisualPrefs(),
     content: @Composable () -> Unit
 ) {
+    val gameBoy = calmPrefs.gameBoyMode
     CompositionLocalProvider(
         LocalCalmVisualPrefs provides calmPrefs.copy(monochromeIcons = true),
-        LocalNephoPalette provides BlackWhitePalette
+        LocalNephoPalette provides if (gameBoy) GameBoyPalette else BlackWhitePalette
     ) {
         MaterialTheme(
-            colorScheme = BlackWhiteColorScheme,
-            typography = PulseTypography,
-            content = content
-        )
+            colorScheme = if (gameBoy) GameBoyColorScheme else BlackWhiteColorScheme,
+            typography = if (gameBoy) GameBoyTypography else PulseTypography,
+            shapes = if (gameBoy) GameBoyShapes else Shapes()
+        ) {
+            if (gameBoy) {
+                val cellPx = with(LocalDensity.current) { 2.dp.toPx() }
+                Box(Modifier.fillMaxSize().gameBoyScreen(cellPx)) { content() }
+            } else {
+                content()
+            }
+        }
     }
 }

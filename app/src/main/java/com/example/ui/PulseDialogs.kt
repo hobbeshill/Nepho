@@ -967,6 +967,15 @@ fun HomeSectionsDialog(
                 )
 
                 CalmToggleRow(
+                    title = stringResource(R.string.game_boy_mode_label),
+                    description = stringResource(R.string.game_boy_mode_desc),
+                    checked = calmPrefs.gameBoyMode,
+                    testTag = "toggle_game_boy_mode",
+                    onCheckedChange = {
+                        onSetCalmPrefs(calmPrefs.copy(gameBoyMode = it))
+                    }
+                )
+                CalmToggleRow(
                     title = stringResource(R.string.calm_hide_counts_label),
                     description = stringResource(R.string.calm_hide_counts_desc),
                     checked = calmPrefs.hideUnreadCounts,
