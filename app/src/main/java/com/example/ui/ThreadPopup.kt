@@ -582,6 +582,7 @@ fun ThreadPopupDialog(
                                 contentAlignment = Alignment.CenterStart
                             ) {
                                 Surface(
+                                    onClick = { onOpenApp(sourceItem ?: latest) },
                                     shape = RoundedCornerShape(
                                         topStart = 14.dp,
                                         topEnd = 14.dp,

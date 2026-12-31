@@ -454,12 +454,11 @@ class PulseActionReceiver : BroadcastReceiver() {
                 }
             }
             ACTION_DISMISS -> {
-                val result = repository.deleteFromSourceAndDismiss(key)
-                showSourceDeletionResult(context, result)
+                val dismissed = repository.dismissLocally(key)
                 if (notificationId != -1) {
                     NotificationManagerCompat.from(context).cancel(notificationId)
                 }
-                if (result != null && existing != null) {
+                if (dismissed && existing != null) {
                     repository.recordCaptureDiagnostic(
                         packageName = existing.packageName,
                         appLabel = existing.appLabel,
@@ -470,9 +469,8 @@ class PulseActionReceiver : BroadcastReceiver() {
                 }
             }
             ACTION_SWIPE_DISMISS -> {
-                val result = repository.deleteFromSourceAndDismiss(key)
-                showSourceDeletionResult(context, result)
-                if (result != null && existing != null) {
+                val dismissed = repository.dismissLocally(key)
+                if (dismissed && existing != null) {
                     repository.recordCaptureDiagnostic(
                         packageName = existing.packageName,
                         appLabel = existing.appLabel,

@@ -302,14 +302,13 @@ class NephoNotificationListener : NotificationListenerService() {
             when {
                 reason in NEPHO_SHADE_DISMISS_REASONS -> {
                     val existing = repository.getNotificationByKey(nephoKey)
-                    val result = if (reason == REASON_SNOOZED) {
+                    val dismissed = if (reason == REASON_SNOOZED) {
                         repository.syncDismissalFromSystem(key = nephoKey)
-                        null
+                        false
                     } else {
-                        repository.deleteFromSourceAndDismiss(nephoKey)
+                        repository.dismissLocally(nephoKey)
                     }
-                    showSourceDeletionResult(applicationContext, result)
-                    if (result != null && existing != null) {
+                    if (dismissed && existing != null) {
                         repository.recordCaptureDiagnostic(
                             packageName = existing.packageName,
                             appLabel = existing.appLabel,
