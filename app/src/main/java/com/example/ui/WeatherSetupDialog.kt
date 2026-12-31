@@ -74,6 +74,7 @@ import com.example.launcher.WeatherConditionKind
 import com.example.launcher.WeatherLocationOption
 import com.example.launcher.WeatherService
 import com.example.launcher.WeatherUiState
+import com.example.ui.theme.LocalNephoPalette
 import com.example.ui.theme.SpaceGroteskFontFamily
 
 @Composable
@@ -82,15 +83,16 @@ fun WeatherConditionIcon(
     size: Dp = 22.dp,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalNephoPalette.current
     val (vector: ImageVector, tint: Color) = when (kind) {
-        WeatherConditionKind.CLEAR_DAY -> Icons.Filled.WbSunny to Color.White
-        WeatherConditionKind.CLEAR_NIGHT -> Icons.Filled.NightsStay to Color.White
-        WeatherConditionKind.PARTLY_CLOUDY -> Icons.Filled.FilterDrama to Color.White
+        WeatherConditionKind.CLEAR_DAY -> Icons.Filled.WbSunny to palette.accent
+        WeatherConditionKind.CLEAR_NIGHT -> Icons.Filled.NightsStay to palette.accent
+        WeatherConditionKind.PARTLY_CLOUDY -> Icons.Filled.FilterDrama to palette.accent
         WeatherConditionKind.CLOUDY -> Icons.Filled.Cloud to MaterialTheme.colorScheme.onSurfaceVariant
         WeatherConditionKind.FOG -> Icons.Filled.Cloud to MaterialTheme.colorScheme.onSurfaceVariant
-        WeatherConditionKind.RAIN -> Icons.Filled.WaterDrop to Color.White
+        WeatherConditionKind.RAIN -> Icons.Filled.WaterDrop to palette.accent
         WeatherConditionKind.SNOW -> Icons.Filled.AcUnit to MaterialTheme.colorScheme.onBackground
-        WeatherConditionKind.THUNDERSTORM -> Icons.Filled.Thunderstorm to Color.White
+        WeatherConditionKind.THUNDERSTORM -> Icons.Filled.Thunderstorm to palette.accent
     }
     Icon(
         imageVector = vector,
@@ -115,6 +117,7 @@ fun WeatherSetupDialog(
     onSelectShortcutApp: (LauncherAppInfo?) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = LocalNephoPalette.current
     var cityQuery by rememberSaveable { mutableStateOf("") }
     var showAppPicker by rememberSaveable { mutableStateOf(false) }
     var appPickerQuery by rememberSaveable { mutableStateOf("") }
@@ -137,8 +140,8 @@ fun WeatherSetupDialog(
                 .widthIn(max = 480.dp)
                 .testTag("weather_setup_dialog"),
             shape = RoundedCornerShape(22.dp),
-            color = Color.Black,
-            border = BorderStroke(1.dp, Color.White)
+            color = palette.background,
+            border = BorderStroke(1.dp, palette.accent)
         ) {
             Column(
                 modifier = Modifier
@@ -172,7 +175,7 @@ fun WeatherSetupDialog(
                             Text(
                                 text = if (weatherState.useFahrenheit) "°F" else "°C",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = Color.White
+                                color = palette.accent
                             )
                         }
                         if (weatherState.latitude != null && weatherState.longitude != null) {
@@ -185,7 +188,7 @@ fun WeatherSetupDialog(
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
                                     contentDescription = stringResource(R.string.weather_refresh),
-                                    tint = Color.White
+                                    tint = palette.accent
                                 )
                             }
                         }
@@ -208,8 +211,8 @@ fun WeatherSetupDialog(
                 if (weatherState.hasWeatherData) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = Color.Black,
-                        border = BorderStroke(1.dp, Color.White),
+                        color = palette.background,
+                        border = BorderStroke(1.dp, palette.accent),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -226,7 +229,7 @@ fun WeatherSetupDialog(
                                 Text(
                                     text = "${weatherState.displayTemp}${weatherState.unitSuffix}",
                                     style = MaterialTheme.typography.displaySmall.copy(
-                                        fontFamily = SpaceGroteskFontFamily,
+                                        fontFamily = MaterialTheme.typography.displaySmall.fontFamily ?: SpaceGroteskFontFamily,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 34.sp
                                     ),
@@ -236,7 +239,7 @@ fun WeatherSetupDialog(
                                 Text(
                                     text = weatherState.conditionLabel,
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = Color.White
+                                    color = palette.accent
                                 )
                                 if (weatherState.locationName.isNotBlank()) {
                                     Text(
@@ -272,7 +275,7 @@ fun WeatherSetupDialog(
                     Text(
                         text = stringResource(R.string.weather_shortcut_section),
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.White
+                        color = palette.accent
                     )
 
                     val shortcut = weatherState.shortcutApp
@@ -287,8 +290,8 @@ fun WeatherSetupDialog(
                                 .minimumInteractiveComponentSize()
                                 .testTag("weather_open_app_button"),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = Color.Black
+                                containerColor = palette.accent,
+                                contentColor = palette.background
                             )
                         ) {
                             Icon(
@@ -310,7 +313,7 @@ fun WeatherSetupDialog(
                         ) {
                             OutlinedButton(
                                 onClick = { showAppPicker = !showAppPicker },
-                                border = BorderStroke(1.dp, Color.White),
+                                border = BorderStroke(1.dp, palette.accent),
                                 modifier = Modifier
                                     .weight(1f)
                                     .minimumInteractiveComponentSize()
@@ -323,14 +326,14 @@ fun WeatherSetupDialog(
                                     onSelectShortcutApp(null)
                                     showAppPicker = false
                                 },
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                                border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.45f)),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .testTag("weather_clear_app_button")
                             ) {
                                 Text(
                                     text = stringResource(R.string.weather_remove_app_shortcut),
-                                    color = Color.White
+                                    color = palette.accent
                                 )
                             }
                         }
@@ -342,8 +345,8 @@ fun WeatherSetupDialog(
                                 .minimumInteractiveComponentSize()
                                 .testTag("weather_choose_app_button"),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF1A1A1A),
-                                contentColor = Color.White
+                                containerColor = palette.accentContainer,
+                                contentColor = palette.accent
                             )
                         ) {
                             Icon(
@@ -368,10 +371,10 @@ fun WeatherSetupDialog(
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = Color.Black,
-                                unfocusedContainerColor = Color.Black,
-                                focusedBorderColor = Color.White,
-                                unfocusedBorderColor = Color.White
+                                focusedContainerColor = palette.background,
+                                unfocusedContainerColor = palette.background,
+                                focusedBorderColor = palette.accent,
+                                unfocusedBorderColor = palette.accent
                             )
                         )
 
@@ -388,10 +391,10 @@ fun WeatherSetupDialog(
                                 val isSelected = shortcut?.packageName == app.packageName
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = if (isSelected) Color(0xFF1A1A1A).copy(alpha = 0.45f) else Color.Black,
+                                    color = if (isSelected) palette.accentContainer.copy(alpha = 0.45f) else palette.background,
                                     border = BorderStroke(
                                         1.dp,
-                                        if (isSelected) Color.White.copy(alpha = 0.5f) else Color.White
+                                        if (isSelected) palette.accent.copy(alpha = 0.5f) else palette.accent
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -422,7 +425,7 @@ fun WeatherSetupDialog(
                                             Icon(
                                                 imageVector = Icons.Default.Check,
                                                 contentDescription = null,
-                                                tint = Color.White
+                                                tint = palette.accent
                                             )
                                         }
                                     }
@@ -432,19 +435,19 @@ fun WeatherSetupDialog(
                     }
                 }
 
-                HorizontalDivider(color = Color.White)
+                HorizontalDivider(color = palette.accent)
 
                 // Location setup section
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = stringResource(R.string.weather_location_section),
                         style = MaterialTheme.typography.labelLarge,
-                        color = Color.White
+                        color = palette.accent
                     )
 
                     OutlinedButton(
                         onClick = onUseCurrentLocation,
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.5f)),
+                        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.5f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
@@ -453,13 +456,13 @@ fun WeatherSetupDialog(
                         Icon(
                             imageVector = Icons.Default.MyLocation,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = palette.accent,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = stringResource(R.string.weather_use_my_location),
-                            color = Color.White
+                            color = palette.accent
                         )
                     }
 
@@ -484,18 +487,18 @@ fun WeatherSetupDialog(
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = Color.Black,
-                                unfocusedContainerColor = Color.Black,
-                                focusedBorderColor = Color.White,
-                                unfocusedBorderColor = Color.White
+                                focusedContainerColor = palette.background,
+                                unfocusedContainerColor = palette.background,
+                                focusedBorderColor = palette.accent,
+                                unfocusedBorderColor = palette.accent
                             )
                         )
                         Button(
                             onClick = { onSearchCities(cityQuery) },
                             enabled = cityQuery.isNotBlank() && !isSearchingCities,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF111111),
-                                contentColor = Color.White
+                                containerColor = palette.highSurface,
+                                contentColor = palette.accent
                             ),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
@@ -505,7 +508,7 @@ fun WeatherSetupDialog(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(16.dp),
                                     strokeWidth = 2.dp,
-                                    color = Color.White
+                                    color = palette.accent
                                 )
                             } else {
                                 Text(stringResource(R.string.weather_search_action))
@@ -518,8 +521,8 @@ fun WeatherSetupDialog(
                             citySearchResults.forEachIndexed { index, option ->
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = Color.Black,
-                                    border = BorderStroke(1.dp, Color.White),
+                                    color = palette.background,
+                                    border = BorderStroke(1.dp, palette.accent),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
@@ -536,7 +539,7 @@ fun WeatherSetupDialog(
                                         Icon(
                                             imageVector = Icons.Default.LocationOn,
                                             contentDescription = null,
-                                            tint = Color.White,
+                                            tint = palette.accent,
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
