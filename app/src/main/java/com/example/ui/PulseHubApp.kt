@@ -555,6 +555,7 @@ fun NephoApp(
             onGifLoadFailed = viewModel::notifyGifLoadFailed,
             onSendReply = viewModel::sendInlineReply,
             onDismissThread = viewModel::deleteNotifications,
+            onDeleteThread = viewModel::deleteFromSource,
             onSecondaryAction = viewModel::executeSecondaryAction,
             isPriorityEligible = isThreadPriorityEligible,
             isPriorityContact = isThreadPriorityContact,
