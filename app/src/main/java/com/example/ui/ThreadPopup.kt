@@ -81,17 +81,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.R
+import com.example.ui.theme.LocalCalmVisualPrefs
+import com.example.ui.theme.LocalNephoPalette
 import com.example.data.CachedGifAttachment
 import com.example.data.GifReplyStore
 import com.example.data.PulseNotificationItem
-import com.example.ui.theme.AmberSignal
-import com.example.ui.theme.BorderHairline
-import com.example.ui.theme.CyanPulse
-import com.example.ui.theme.ElevatedSurface
-import com.example.ui.theme.EmeraldOk
-import com.example.ui.theme.HighSurface
-import com.example.ui.theme.MidnightSurface
-import com.example.ui.theme.ObsidianBackground
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -322,11 +316,23 @@ fun ThreadPopupDialog(
         }
     }
 
+    val gameBoy = LocalCalmVisualPrefs.current.gameBoyMode
+    val nephoPalette = LocalNephoPalette.current
+    val pAmberSignal = if (gameBoy) nephoPalette.accent else com.example.ui.theme.AmberSignal
+    val pBorderHairline = if (gameBoy) nephoPalette.border else com.example.ui.theme.BorderHairline
+    val pCyanPulse = if (gameBoy) nephoPalette.accent else com.example.ui.theme.CyanPulse
+    val pElevatedSurface = if (gameBoy) nephoPalette.elevatedSurface else com.example.ui.theme.ElevatedSurface
+    val pEmeraldOk = if (gameBoy) nephoPalette.accent else com.example.ui.theme.EmeraldOk
+    val pHighSurface = if (gameBoy) nephoPalette.highSurface else com.example.ui.theme.HighSurface
+    val pMidnightSurface = if (gameBoy) nephoPalette.surface else com.example.ui.theme.MidnightSurface
+    val pObsidianBackground = if (gameBoy) nephoPalette.background else com.example.ui.theme.ObsidianBackground
+    val pAppAccent = if (gameBoy) nephoPalette.accent else app.accentColor
+
     Dialog(onDismissRequest = onDismissRequest) {
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = MidnightSurface,
-            border = BorderStroke(1.dp, app.accentColor.copy(alpha = 0.4f)),
+            color = pMidnightSurface,
+            border = BorderStroke(1.dp, pAppAccent.copy(alpha = 0.4f)),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("thread_popup")
@@ -369,12 +375,12 @@ fun ThreadPopupDialog(
                                 Text(
                                     text = latest.appLabel,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = app.accentColor
+                                    color = pAppAccent
                                 )
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                                     contentDescription = stringResource(R.string.action_open_source_message, latest.appLabel),
-                                    tint = app.accentColor,
+                                    tint = pAppAccent,
                                     modifier = Modifier.size(12.dp)
                                 )
                             }
@@ -402,7 +408,7 @@ fun ThreadPopupDialog(
                                     } else {
                                         stringResource(R.string.priority_mark_sender_desc, latest.title)
                                     },
-                                    tint = if (isPriorityContact) EmeraldOk else MaterialTheme.colorScheme.onSurfaceVariant
+                                    tint = if (isPriorityContact) pEmeraldOk else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -421,7 +427,7 @@ fun ThreadPopupDialog(
                     }
                 }
 
-                HorizontalDivider(color = BorderHairline)
+                HorizontalDivider(color = pBorderHairline)
 
                 if ((isPriorityEligible && onTogglePriority != null) || onToggleAppPriority != null) {
                     Row(
@@ -500,8 +506,8 @@ fun ThreadPopupDialog(
                                         bottomStart = 14.dp,
                                         bottomEnd = 4.dp
                                     ),
-                                    color = HighSurface,
-                                    border = BorderStroke(1.dp, EmeraldOk.copy(alpha = 0.35f)),
+                                    color = pHighSurface,
+                                    border = BorderStroke(1.dp, pEmeraldOk.copy(alpha = 0.35f)),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("thread_user_bubble")
@@ -524,20 +530,20 @@ fun ThreadPopupDialog(
                                                 Icon(
                                                     imageVector = Icons.AutoMirrored.Filled.Reply,
                                                     contentDescription = null,
-                                                    tint = EmeraldOk,
+                                                    tint = pEmeraldOk,
                                                     modifier = Modifier.size(14.dp)
                                                 )
                                                 Text(
                                                     text = stringResource(R.string.thread_sender_you),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = EmeraldOk
+                                                    color = pEmeraldOk
                                                 )
                                             }
                                             Text(
                                                 text = timeFormatter.format(Date(bubble.timestamp)),
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = EmeraldOk
+                                                color = pEmeraldOk
                                             )
                                         }
                                         if (bubble.text.isNotBlank()) {
@@ -582,8 +588,8 @@ fun ThreadPopupDialog(
                                         bottomEnd = 14.dp,
                                         bottomStart = 4.dp
                                     ),
-                                    color = ElevatedSurface,
-                                    border = BorderStroke(1.dp, BorderHairline.copy(alpha = 0.5f)),
+                                    color = pElevatedSurface,
+                                    border = BorderStroke(1.dp, pBorderHairline.copy(alpha = 0.5f)),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("thread_incoming_bubble")
@@ -606,7 +612,7 @@ fun ThreadPopupDialog(
                                                     text = bubble.senderName,
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = app.accentColor,
+                                                    color = pAppAccent,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier
@@ -655,8 +661,8 @@ fun ThreadPopupDialog(
                         if (isStagingGif || activeGif != null) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = ElevatedSurface,
-                                border = BorderStroke(1.dp, CyanPulse.copy(alpha = 0.45f)),
+                                color = pElevatedSurface,
+                                border = BorderStroke(1.dp, pCyanPulse.copy(alpha = 0.45f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("thread_gif_preview_card")
@@ -681,18 +687,18 @@ fun ThreadPopupDialog(
                                                 CircularProgressIndicator(
                                                     modifier = Modifier.size(16.dp),
                                                     strokeWidth = 2.dp,
-                                                    color = CyanPulse
+                                                    color = pCyanPulse
                                                 )
                                                 Text(
                                                     text = stringResource(R.string.gif_loading),
                                                     style = MaterialTheme.typography.labelMedium,
-                                                    color = CyanPulse
+                                                    color = pCyanPulse
                                                 )
                                             } else {
                                                 Icon(
                                                     imageVector = Icons.Outlined.GifBox,
                                                     contentDescription = null,
-                                                    tint = CyanPulse,
+                                                    tint = pCyanPulse,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                                 Text(
@@ -702,7 +708,7 @@ fun ThreadPopupDialog(
                                                         stringResource(R.string.gif_attached)
                                                     },
                                                     style = MaterialTheme.typography.labelMedium,
-                                                    color = CyanPulse,
+                                                    color = pCyanPulse,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
@@ -744,10 +750,10 @@ fun ThreadPopupDialog(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = ElevatedSurface,
+                                color = pElevatedSurface,
                                 border = BorderStroke(
                                     width = 1.dp,
-                                    color = if (isInputFocused) CyanPulse else BorderHairline
+                                    color = if (isInputFocused) pCyanPulse else pBorderHairline
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
@@ -769,7 +775,7 @@ fun ThreadPopupDialog(
                                         textStyle = MaterialTheme.typography.bodyMedium.copy(
                                             color = MaterialTheme.colorScheme.onSurface
                                         ),
-                                        cursorBrush = SolidColor(CyanPulse),
+                                        cursorBrush = SolidColor(pCyanPulse),
                                         lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 3),
                                         decorator = { innerTextField ->
                                             if (textFieldState.text.isEmpty()) {
@@ -808,7 +814,7 @@ fun ThreadPopupDialog(
                                 Icon(
                                     imageVector = Icons.Outlined.GifBox,
                                     contentDescription = stringResource(R.string.action_attach_gif),
-                                    tint = CyanPulse
+                                    tint = pCyanPulse
                                 )
                             }
 
@@ -834,8 +840,8 @@ fun ThreadPopupDialog(
                                 enabled = canSubmit,
                                 colors = if (isDirectShareAction) {
                                     ButtonDefaults.buttonColors(
-                                        containerColor = CyanPulse,
-                                        contentColor = ObsidianBackground
+                                        containerColor = pCyanPulse,
+                                        contentColor = pObsidianBackground
                                     )
                                 } else {
                                     ButtonDefaults.buttonColors()
@@ -877,8 +883,8 @@ fun ThreadPopupDialog(
                             .minimumInteractiveComponentSize()
                             .testTag("thread_native_reply_button"),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = CyanPulse,
-                            contentColor = ObsidianBackground
+                            containerColor = pCyanPulse,
+                            contentColor = pObsidianBackground
                         )
                     ) {
                         Icon(
@@ -912,7 +918,7 @@ fun ThreadPopupDialog(
                         Icon(
                             imageVector = if (latest.reminderAt != null) Icons.Filled.AlarmOn else Icons.Outlined.AlarmAdd,
                             contentDescription = stringResource(R.string.action_set_reminder),
-                            tint = if (latest.reminderAt != null) CyanPulse else MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = if (latest.reminderAt != null) pCyanPulse else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     OutlinedButton(
@@ -920,7 +926,7 @@ fun ThreadPopupDialog(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("thread_dismiss_button"),
-                        border = BorderStroke(1.dp, BorderHairline),
+                        border = BorderStroke(1.dp, pBorderHairline),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
@@ -940,7 +946,7 @@ fun ThreadPopupDialog(
                                 Text(
                                     text = actionLabel,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = CyanPulse
+                                    color = pCyanPulse
                                 )
                             }
                         }
