@@ -1615,7 +1615,7 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Explicit source "Delete" action: asks the source app to delete the message. */
-    private fun deleteFromSource(keys: List<String>) {
+    fun deleteFromSource(keys: List<String>) {
         viewModelScope.launch {
             val results = keys.distinct().mapNotNull { repository.deleteFromSourceAndDismiss(it) }
             showDeletionResult(results)

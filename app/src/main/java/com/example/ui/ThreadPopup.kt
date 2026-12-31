@@ -255,10 +255,33 @@ fun ThreadPopupDialog(
     onTogglePriority: (() -> Unit)? = null,
     isAppPriority: Boolean = false,
     onToggleAppPriority: (() -> Unit)? = null,
-    sourceItem: PulseNotificationItem? = null
+    sourceItem: PulseNotificationItem? = null,
+    onDeleteThread: (List<String>) -> Unit = {}
 ) {
     if (threadItems.isEmpty()) return
+    var confirmDelete by remember { mutableStateOf(false) }
     val latest = threadItems.last()
+    if (confirmDelete) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.delete_confirm_title)) },
+            text = { Text(stringResource(R.string.delete_confirm_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        onDeleteThread(threadItems.map { it.key })
+                    },
+                    modifier = Modifier.testTag("thread_delete_confirm")
+                ) { Text(stringResource(R.string.action_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text(stringResource(R.string.action_cancel_delete))
+                }
+            }
+        )
+    }
     val replyTarget = threadItems.lastOrNull { it.canReply }
     val isDirectGifApp = GifReplyStore.isDirectSharePreferredApp(latest.packageName)
     val composerTarget = replyTarget ?: latest.takeIf { isDirectGifApp }
@@ -932,6 +955,19 @@ fun ThreadPopupDialog(
                     ) {
                         Text(
                             text = stringResource(R.string.thread_dismiss_all),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { confirmDelete = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("thread_delete_button"),
+                        border = BorderStroke(1.dp, pBorderHairline),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.thread_delete_all),
                             style = MaterialTheme.typography.labelMedium
                         )
                     }
