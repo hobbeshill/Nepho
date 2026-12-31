@@ -102,6 +102,8 @@ import com.example.R
 import com.example.launcher.LauncherAppCatalog
 import com.example.launcher.LauncherAppInfo
 import com.example.ui.theme.LocalCalmVisualPrefs
+import com.example.ui.theme.toGameBoyPixels
+import androidx.compose.ui.graphics.FilterQuality
 import com.example.ui.theme.LocalNephoPalette
 import com.example.ui.theme.MonochromeIconColorFilter
 import kotlinx.coroutines.Dispatchers
@@ -142,14 +144,17 @@ fun AppIconBadge(
     ) {
         val loaded = bitmap
         if (loaded != null) {
+            val gameBoy = calmPrefs.gameBoyMode
+            val shown = remember(loaded, gameBoy) { if (gameBoy) loaded.toGameBoyPixels() else loaded }
             Image(
-                bitmap = loaded,
+                bitmap = shown,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                colorFilter = if (calmPrefs.monochromeIcons) MonochromeIconColorFilter else null,
+                filterQuality = if (gameBoy) FilterQuality.None else FilterQuality.Low,
+                colorFilter = if (calmPrefs.monochromeIcons && !gameBoy) MonochromeIconColorFilter else null,
                 modifier = Modifier
                     .size(size)
-                    .alpha(if (calmPrefs.monochromeIcons) 0.86f else 1f)
+                    .alpha(if (calmPrefs.monochromeIcons && !gameBoy) 0.86f else 1f)
             )
         } else {
             Text(
