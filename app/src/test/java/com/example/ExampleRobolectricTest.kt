@@ -222,7 +222,7 @@ class ExampleRobolectricTest {
         ingest(repo, "visible_delete", SupportedApp.GMAIL, "Alice", "Message", now)
         ingest(repo, "other_delete", SupportedApp.OUTLOOK, "Bob", "Message", now)
         repo.recordFilteredCapture("hidden_delete", 888, SupportedApp.GMAIL.packageName, "Gmail", "Hidden", "Message", now)
-        assertEquals(listOf(SourceDeletionResult.NOT_AVAILABLE), repo.deletePackageFromSourceAndDismiss(SupportedApp.GMAIL.packageName))
+        assertEquals(1, repo.dismissPackageLocally(SupportedApp.GMAIL.packageName))
         assertTrue(repo.getNotificationByKey("visible_delete")!!.isDismissed)
         assertFalse(repo.getNotificationByKey("other_delete")!!.isDismissed)
         assertEquals(SOURCE_CHANNEL_FILTERED, repo.getNotificationByKey("hidden_delete")!!.sourceChannel)

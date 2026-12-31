@@ -898,10 +898,18 @@ class PulseRepository private constructor(
         result
     }
 
-    suspend fun deletePackageFromSourceAndDismiss(packageName: String): List<SourceDeletionResult> =
+    /** Dismisses the notification in Nepho only; the source app's message is never deleted. */
+    suspend fun dismissLocally(key: String): Boolean {
+        val existing = dao.getByKey(key) ?: return false
+        if (existing.isDismissed) return false
+        dismissNotification(key)
+        return true
+    }
+
+    suspend fun dismissPackageLocally(packageName: String): Int =
         dao.getAllActiveNotificationsSnapshot()
             .filter { it.packageName == packageName && it.sourceChannel != SOURCE_CHANNEL_FILTERED }
-            .mapNotNull { deleteFromSourceAndDismiss(it.key) }
+            .count { dismissLocally(it.key) }
 
     /**
      * Dismisses a single notification while keeping in-memory reply and conversation intents

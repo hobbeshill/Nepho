@@ -1605,12 +1605,17 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         deleteNotifications(listOf(key))
     }
 
-    /** Removes the notification from Nepho only; never asks the source app to delete the message. */
-    fun dismissNotificationLocally(key: String) {
-        viewModelScope.launch { repository.dismissNotification(key) }
+    fun dismissNotificationLocally(key: String) = deleteNotifications(listOf(key))
+
+    /** Dismisses notifications in Nepho only; source messages are not deleted. */
+    fun deleteNotifications(keys: List<String>) {
+        viewModelScope.launch {
+            keys.distinct().forEach { repository.dismissLocally(it) }
+        }
     }
 
-    fun deleteNotifications(keys: List<String>) {
+    /** Explicit source "Delete" action: asks the source app to delete the message. */
+    private fun deleteFromSource(keys: List<String>) {
         viewModelScope.launch {
             val results = keys.distinct().mapNotNull { repository.deleteFromSourceAndDismiss(it) }
             showDeletionResult(results)
@@ -1642,13 +1647,13 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearAppGroup(packageName: String, appLabel: String) {
         viewModelScope.launch {
-            showDeletionResult(repository.deletePackageFromSourceAndDismiss(packageName))
+            repository.dismissPackageLocally(packageName)
         }
     }
 
     fun executeSecondaryAction(key: String, actionLabel: String) {
         if (repository.isSourceDeleteAction(key, actionLabel)) {
-            deleteNotifications(listOf(key))
+            deleteFromSource(listOf(key))
             return
         }
         viewModelScope.launch {
