@@ -46,6 +46,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
@@ -975,6 +976,26 @@ fun HomeSectionsDialog(
                         onSetCalmPrefs(calmPrefs.copy(gameBoyMode = it))
                     }
                 )
+                if (calmPrefs.gameBoyMode) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Text(
+                            text = stringResource(R.string.game_boy_brightness_label),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.game_boy_brightness_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Slider(
+                            value = calmPrefs.gameBoyBrightness,
+                            onValueChange = { onSetCalmPrefs(calmPrefs.copy(gameBoyBrightness = it)) },
+                            valueRange = 0.3f..1f,
+                            modifier = Modifier.testTag("slider_game_boy_brightness")
+                        )
+                    }
+                }
                 CalmToggleRow(
                     title = stringResource(R.string.calm_hide_counts_label),
                     description = stringResource(R.string.calm_hide_counts_desc),
