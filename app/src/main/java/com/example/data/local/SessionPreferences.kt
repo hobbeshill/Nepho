@@ -139,7 +139,8 @@ data class CalmVisualPrefs(
     val effectBlue: Float = 184f / 255f,
     val customEffectColorEnabled: Boolean = false,
     val artworkColorsEnabled: Boolean = true,
-    val musicVisualsEnabled: Boolean = true
+    val musicVisualsEnabled: Boolean = true,
+    val gameBoyMode: Boolean = false
 )
 
 /** Which optional home screen sections the user wants rendered, their order, and minimized states. */
@@ -283,6 +284,7 @@ class SessionPreferences(private val context: Context) {
         val CALM_STARLIGHT_PARTICLES_ENABLED = booleanPreferencesKey("calm_starlight_particles_enabled")
         val CALM_ARTWORK_COLORS_ENABLED = booleanPreferencesKey("calm_artwork_colors_enabled")
         val CALM_MUSIC_VISUALS_ENABLED = booleanPreferencesKey("calm_music_visuals_enabled")
+        val GAME_BOY_MODE = booleanPreferencesKey("game_boy_mode")
         val CALM_TOUCH_RIPPLES_ENABLED = booleanPreferencesKey("calm_touch_ripples_enabled")
         val CALM_ACCENT_RED = floatPreferencesKey("calm_accent_red")
         val CALM_ACCENT_GREEN = floatPreferencesKey("calm_accent_green")
@@ -419,7 +421,8 @@ class SessionPreferences(private val context: Context) {
             effectBlue = (prefs[Keys.CALM_FX_BLUE] ?: (184f / 255f)).coerceIn(0f, 1f),
             customEffectColorEnabled = prefs[Keys.CALM_FX_CUSTOMIZED] ?: false,
             artworkColorsEnabled = prefs[Keys.CALM_ARTWORK_COLORS_ENABLED] ?: true,
-            musicVisualsEnabled = prefs[Keys.CALM_MUSIC_VISUALS_ENABLED] ?: true
+            musicVisualsEnabled = prefs[Keys.CALM_MUSIC_VISUALS_ENABLED] ?: true,
+            gameBoyMode = prefs[Keys.GAME_BOY_MODE] ?: false
         )
     }.distinctUntilChanged()
 
@@ -577,6 +580,7 @@ class SessionPreferences(private val context: Context) {
             prefs[Keys.CALM_FX_CUSTOMIZED] = calmPrefs.customEffectColorEnabled
             prefs[Keys.CALM_ARTWORK_COLORS_ENABLED] = calmPrefs.artworkColorsEnabled
             prefs[Keys.CALM_MUSIC_VISUALS_ENABLED] = calmPrefs.musicVisualsEnabled
+            prefs[Keys.GAME_BOY_MODE] = calmPrefs.gameBoyMode
         }
     }
 
