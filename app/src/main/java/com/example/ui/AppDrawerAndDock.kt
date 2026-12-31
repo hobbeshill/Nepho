@@ -145,7 +145,9 @@ fun AppIconBadge(
         val loaded = bitmap
         if (loaded != null) {
             val gameBoy = calmPrefs.gameBoyMode
-            val shown = remember(loaded, gameBoy) { if (gameBoy) loaded.toGameBoyPixels() else loaded }
+            val shown = remember(loaded, gameBoy, calmPrefs.gameBoyBrightness) {
+                if (gameBoy) loaded.toGameBoyPixels(calmPrefs.gameBoyBrightness) else loaded
+            }
             Image(
                 bitmap = shown,
                 contentDescription = null,

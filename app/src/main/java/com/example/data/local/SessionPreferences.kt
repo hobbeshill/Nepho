@@ -140,7 +140,8 @@ data class CalmVisualPrefs(
     val customEffectColorEnabled: Boolean = false,
     val artworkColorsEnabled: Boolean = true,
     val musicVisualsEnabled: Boolean = true,
-    val gameBoyMode: Boolean = false
+    val gameBoyMode: Boolean = false,
+    val gameBoyBrightness: Float = 0.65f
 )
 
 /** Which optional home screen sections the user wants rendered, their order, and minimized states. */
@@ -285,6 +286,7 @@ class SessionPreferences(private val context: Context) {
         val CALM_ARTWORK_COLORS_ENABLED = booleanPreferencesKey("calm_artwork_colors_enabled")
         val CALM_MUSIC_VISUALS_ENABLED = booleanPreferencesKey("calm_music_visuals_enabled")
         val GAME_BOY_MODE = booleanPreferencesKey("game_boy_mode")
+        val GAME_BOY_BRIGHTNESS = floatPreferencesKey("game_boy_brightness")
         val CALM_TOUCH_RIPPLES_ENABLED = booleanPreferencesKey("calm_touch_ripples_enabled")
         val CALM_ACCENT_RED = floatPreferencesKey("calm_accent_red")
         val CALM_ACCENT_GREEN = floatPreferencesKey("calm_accent_green")
@@ -422,7 +424,8 @@ class SessionPreferences(private val context: Context) {
             customEffectColorEnabled = prefs[Keys.CALM_FX_CUSTOMIZED] ?: false,
             artworkColorsEnabled = prefs[Keys.CALM_ARTWORK_COLORS_ENABLED] ?: true,
             musicVisualsEnabled = prefs[Keys.CALM_MUSIC_VISUALS_ENABLED] ?: true,
-            gameBoyMode = prefs[Keys.GAME_BOY_MODE] ?: false
+            gameBoyMode = prefs[Keys.GAME_BOY_MODE] ?: false,
+            gameBoyBrightness = (prefs[Keys.GAME_BOY_BRIGHTNESS] ?: 0.65f).coerceIn(0.3f, 1f)
         )
     }.distinctUntilChanged()
 
@@ -581,6 +584,7 @@ class SessionPreferences(private val context: Context) {
             prefs[Keys.CALM_ARTWORK_COLORS_ENABLED] = calmPrefs.artworkColorsEnabled
             prefs[Keys.CALM_MUSIC_VISUALS_ENABLED] = calmPrefs.musicVisualsEnabled
             prefs[Keys.GAME_BOY_MODE] = calmPrefs.gameBoyMode
+            prefs[Keys.GAME_BOY_BRIGHTNESS] = calmPrefs.gameBoyBrightness.coerceIn(0.3f, 1f)
         }
     }
 
