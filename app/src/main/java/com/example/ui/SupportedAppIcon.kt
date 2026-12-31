@@ -19,7 +19,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.FilterQuality
 import com.example.data.SupportedApp
+import com.example.ui.theme.LocalCalmVisualPrefs
+import com.example.ui.theme.toGameBoyPixels
 import com.example.launcher.LauncherAppCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -47,11 +51,14 @@ fun SupportedAppIcon(
 
     val loaded = iconBitmap
     if (loaded != null) {
+        val gameBoy = LocalCalmVisualPrefs.current.gameBoyMode
+        val shown = remember(loaded, gameBoy) { if (gameBoy) loaded.toGameBoyPixels() else loaded }
         Image(
-            bitmap = loaded,
+            bitmap = shown,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            colorFilter = colorFilter,
+            filterQuality = if (gameBoy) FilterQuality.None else FilterQuality.Low,
+            colorFilter = if (gameBoy) null else colorFilter,
             modifier = modifier
                 .size(size)
                 .clip(RoundedCornerShape(cornerRadius))
