@@ -54,6 +54,7 @@ import com.example.R
 import com.example.data.local.CalmLightingStyle
 import com.example.data.local.HomeSectionId
 import com.example.data.local.HomeSectionPrefs
+import com.example.ui.theme.LocalCalmVisualPrefs
 import com.example.ui.theme.LocalNephoPalette
 import kotlinx.coroutines.delay
 import kotlin.random.Random
@@ -769,6 +770,7 @@ fun SoothingQuotesCard(
 ) {
     val palette = LocalNephoPalette.current
     val lightingPhase = LocalCalmLightingPhase.current
+    val flatGameBoy = LocalCalmVisualPrefs.current.gameBoyMode
     val quotes = SoothingQuotesCatalog.quotes
 
     // Fixed sequential mode when caller provides an explicit initial index (e.g. deterministic UI tests);
@@ -847,6 +849,10 @@ fun SoothingQuotesCard(
                 .fillMaxWidth()
                 .drawBehind {
                     if (size.width <= 0f || size.height <= 0f) return@drawBehind
+                    if (flatGameBoy) {
+                        drawRect(color = palette.surface)
+                        return@drawBehind
+                    }
                     val breath = lightingPhase.breath.coerceIn(0f, 1f)
                     // Draw-phase breathing surface tint (zero recompositions per frame)
                     drawRect(
