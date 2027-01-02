@@ -28,6 +28,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.compositeOver
@@ -116,6 +117,10 @@ private val BlackWhiteColorScheme = darkColorScheme(
 val LocalCalmVisualPrefs = staticCompositionLocalOf { CalmVisualPrefs() }
 val LocalNephoPalette = staticCompositionLocalOf { BlackWhitePalette }
 
+/** Album art saturation: 0 = black and white, 1 = full color. */
+fun albumArtColorFilter(amount: Float): ColorFilter =
+    ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(amount.coerceIn(0f, 1f)) })
+
 /** Reusable desaturation ColorFilter for calm monochrome app icons. */
 val MonochromeIconColorFilter: ColorFilter = ColorFilter.colorMatrix(
     ColorMatrix().apply {
@@ -133,15 +138,37 @@ const val GAME_BOY_MIN_BRIGHTNESS = 0.3f
 const val GAME_BOY_DEFAULT_BRIGHTNESS = 0.65f
 
 /** The unlit DMG shades dimmed by [brightness] (1 = full palette), darkest to lightest. */
-fun gameBoyShades(brightness: Float): List<Color> {
+fun gameBoyShades(
+    brightness: Float,
+    bgColor: Float = GAME_BOY_CLASSIC_COLOR,
+    inkColor: Float = GAME_BOY_CLASSIC_COLOR
+): List<Color> {
     val b = brightness.coerceIn(GAME_BOY_MIN_BRIGHTNESS, 1f)
-    return listOf(GameBoyDarkestBase, GameBoyDarkBase, GameBoyLightBase, GameBoyLightestBase).map {
-        Color(it.red * b, it.green * b, it.blue * b)
+    val base = if (bgColor < 0f && inkColor < 0f) {
+        listOf(GameBoyDarkestBase, GameBoyDarkBase, GameBoyLightBase, GameBoyLightestBase)
+    } else {
+        val bg = if (bgColor < 0f) GameBoyLightestBase else gameBoySpectrumColor(bgColor, 0.55f)
+        val ink = if (inkColor < 0f) GameBoyDarkestBase else gameBoySpectrumColor(inkColor, 1f)
+        // Darkest (ink) to lightest (background), evenly blended.
+        listOf(ink, lerp(ink, bg, 1f / 3f), lerp(ink, bg, 2f / 3f), bg)
+    }
+    return base.map { Color(it.red * b, it.green * b, it.blue * b) }
+}
+
+/** Slider position to color: black at 0, a full hue sweep through the middle, white at 1. */
+fun gameBoySpectrumColor(t: Float, saturation: Float): Color {
+    val p = t.coerceIn(0f, 1f)
+    return when {
+        p < 0.04f -> Color.Black
+        p > 0.96f -> Color.White
+        else -> Color.hsv((p - 0.04f) / 0.92f * 330f, saturation, 0.95f)
     }
 }
 
-private fun gameBoyPalette(brightness: Float): NephoPalette {
-    val (GameBoyDarkest, GameBoyDark, GameBoyLight, GameBoyLightest) = gameBoyShades(brightness)
+const val GAME_BOY_CLASSIC_COLOR = -1f
+
+private fun gameBoyPalette(brightness: Float, bg: Float, ink: Float): NephoPalette {
+    val (GameBoyDarkest, GameBoyDark, GameBoyLight, GameBoyLightest) = gameBoyShades(brightness, bg, ink)
     return NephoPalette(
     isCalmMode = true,
     background = GameBoyLightest,
@@ -166,8 +193,8 @@ private fun gameBoyPalette(brightness: Float): NephoPalette {
     )
 }
 
-private fun gameBoyColorScheme(brightness: Float): androidx.compose.material3.ColorScheme {
-    val (GameBoyDarkest, GameBoyDark, GameBoyLight, GameBoyLightest) = gameBoyShades(brightness)
+private fun gameBoyColorScheme(brightness: Float, bg: Float, ink: Float): androidx.compose.material3.ColorScheme {
+    val (GameBoyDarkest, GameBoyDark, GameBoyLight, GameBoyLightest) = gameBoyShades(brightness, bg, ink)
     return lightColorScheme(
     primary = GameBoyDarkest,
     onPrimary = GameBoyLightest,
@@ -246,6 +273,11 @@ uniform half3 c3;
 half4 main(float2 coord) {
     float2 snapped = (floor(coord / cell) + 0.5) * cell;
     half4 src = content.eval(snapped);
+    // Flat palette pixels already are one of the four shades (in any light/dark order); keep them exact.
+    if (distance(src.rgb, c0) < 0.03) return half4(c0, 1.0);
+    if (distance(src.rgb, c1) < 0.03) return half4(c1, 1.0);
+    if (distance(src.rgb, c2) < 0.03) return half4(c2, 1.0);
+    if (distance(src.rgb, c3) < 0.03) return half4(c3, 1.0);
     half l = dot(src.rgb, half3(0.2126, 0.7152, 0.0722));
     // 2x2 ordered dither (+/-0.075) turns photo and album-art gradients into shaded pixel patterns
     // while leaving flat palette colors untouched.
@@ -259,12 +291,13 @@ half4 main(float2 coord) {
 """
 
 @androidx.annotation.RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun gameBoyRenderEffect(cellPx: Float, brightness: Float): androidx.compose.ui.graphics.RenderEffect {
+private fun gameBoyRenderEffect(cellPx: Float, shades: List<Color>): androidx.compose.ui.graphics.RenderEffect {
     val shader = RuntimeShader(GAME_BOY_SHADER)
     shader.setFloatUniform("cell", cellPx)
-    val (dark, mid, light, lightest) = gameBoyShades(brightness)
-    // The shader's c0..c3 run lightest to darkest.
-    listOf("c0" to lightest, "c1" to light, "c2" to mid, "c3" to dark).forEach { (name, c) ->
+    // The shader's c0..c3 run from highest to lowest luminance (artwork is quantized by luma).
+    val byLuma = shades.sortedByDescending { 0.2126f * it.red + 0.7152f * it.green + 0.0722f * it.blue }
+    byLuma.forEachIndexed { i, c ->
+        val name = "c$i"
         shader.setFloatUniform(name, c.red, c.green, c.blue)
     }
     return android.graphics.RenderEffect
@@ -272,10 +305,10 @@ private fun gameBoyRenderEffect(cellPx: Float, brightness: Float): androidx.comp
         .asComposeRenderEffect()
 }
 
-private fun Modifier.gameBoyScreen(cellPx: Float, brightness: Float): Modifier =
+private fun Modifier.gameBoyScreen(cellPx: Float, shades: List<Color>): Modifier =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         graphicsLayer {
-            renderEffect = gameBoyRenderEffect(cellPx, brightness)
+            renderEffect = gameBoyRenderEffect(cellPx, shades)
         }
     } else {
         this
@@ -288,8 +321,11 @@ fun NephoTheme(
 ) {
     val gameBoy = calmPrefs.gameBoyMode
     val brightness = calmPrefs.gameBoyBrightness
-    val gbPalette = remember(brightness) { gameBoyPalette(brightness) }
-    val gbScheme = remember(brightness) { gameBoyColorScheme(brightness) }
+    val bgColor = calmPrefs.gameBoyBgColor
+    val inkColor = calmPrefs.gameBoyInkColor
+    val gbPalette = remember(brightness, bgColor, inkColor) { gameBoyPalette(brightness, bgColor, inkColor) }
+    val gbScheme = remember(brightness, bgColor, inkColor) { gameBoyColorScheme(brightness, bgColor, inkColor) }
+    val gbShades = remember(brightness, bgColor, inkColor) { gameBoyShades(brightness, bgColor, inkColor) }
     CompositionLocalProvider(
         LocalCalmVisualPrefs provides calmPrefs.copy(monochromeIcons = true),
         LocalNephoPalette provides if (gameBoy) gbPalette else BlackWhitePalette
@@ -301,7 +337,7 @@ fun NephoTheme(
         ) {
             if (gameBoy) {
                 val cellPx = with(LocalDensity.current) { 1.dp.toPx() }
-                Box(Modifier.fillMaxSize().gameBoyScreen(cellPx, brightness)) { content() }
+                Box(Modifier.fillMaxSize().gameBoyScreen(cellPx, gbShades)) { content() }
             } else {
                 content()
             }

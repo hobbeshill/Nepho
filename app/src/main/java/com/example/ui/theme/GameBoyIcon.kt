@@ -1,6 +1,7 @@
 package com.example.ui.theme
 
 import android.graphics.Bitmap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -17,11 +18,11 @@ private val Bayer4 = intArrayOf(
  * Redraws an icon as low-resolution dithered pixel art in the four Game Boy shades, so it matches
  * the theme even inside separate windows (sheets, dialogs) that the screen-wide shader can't reach.
  */
-fun ImageBitmap.toGameBoyPixels(brightness: Float, grid: Int = 36): ImageBitmap = try {
+fun ImageBitmap.toGameBoyPixels(shadeColors: List<Color>, grid: Int = 36): ImageBitmap = try {
     val small = Bitmap.createScaledBitmap(asAndroidBitmap(), grid, grid, true)
     val pixels = IntArray(grid * grid)
     small.getPixels(pixels, 0, grid, 0, 0, grid, grid)
-    val shades = gameBoyShades(brightness).map { it.toArgb() }.toIntArray()
+    val shades = shadeColors.sortedBy { 0.2126f * it.red + 0.7152f * it.green + 0.0722f * it.blue }.map { it.toArgb() }.toIntArray()
     val bg = 0.94f
     for (i in pixels.indices) {
         val p = pixels[i]

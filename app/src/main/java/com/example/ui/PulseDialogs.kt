@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -976,7 +978,45 @@ fun HomeSectionsDialog(
                         onSetCalmPrefs(calmPrefs.copy(gameBoyMode = it))
                     }
                 )
+                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Text(
+                        text = stringResource(R.string.album_art_color_label),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.album_art_color_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Slider(
+                        value = calmPrefs.albumArtColor,
+                        onValueChange = { onSetCalmPrefs(calmPrefs.copy(albumArtColor = it)) },
+                        valueRange = 0f..1f,
+                        modifier = Modifier.testTag("slider_album_art_color")
+                    )
+                }
                 if (calmPrefs.gameBoyMode) {
+                    GameBoyColorSlider(
+                        label = stringResource(R.string.game_boy_bg_color_label),
+                        value = calmPrefs.gameBoyBgColor,
+                        saturation = 0.55f,
+                        testTag = "slider_game_boy_bg_color",
+                        onChange = { onSetCalmPrefs(calmPrefs.copy(gameBoyBgColor = it)) }
+                    )
+                    GameBoyColorSlider(
+                        label = stringResource(R.string.game_boy_ink_color_label),
+                        value = calmPrefs.gameBoyInkColor,
+                        saturation = 1f,
+                        testTag = "slider_game_boy_ink_color",
+                        onChange = { onSetCalmPrefs(calmPrefs.copy(gameBoyInkColor = it)) }
+                    )
+                    TextButton(
+                        onClick = {
+                            onSetCalmPrefs(calmPrefs.copy(gameBoyBgColor = -1f, gameBoyInkColor = -1f))
+                        },
+                        modifier = Modifier.testTag("game_boy_reset_colors")
+                    ) { Text(stringResource(R.string.game_boy_reset_colors)) }
                     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                         Text(
                             text = stringResource(R.string.game_boy_brightness_label),
@@ -1417,5 +1457,39 @@ private fun GestureActionRow(
                 }
             }
         }
+    }
+}
+
+/** Color slider (black, a hue sweep, then white) with a swatch preview; -1 means the classic DMG color. */
+@Composable
+private fun GameBoyColorSlider(
+    label: String,
+    value: Float,
+    saturation: Float,
+    testTag: String,
+    onChange: (Float) -> Unit
+) {
+    val position = if (value < 0f) 0.3f else value
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .background(com.example.ui.theme.gameBoySpectrumColor(position, saturation))
+                    .border(1.dp, MaterialTheme.colorScheme.onSurface)
+            )
+        }
+        Slider(
+            value = position,
+            onValueChange = onChange,
+            valueRange = 0f..1f,
+            modifier = Modifier.testTag(testTag)
+        )
     }
 }
