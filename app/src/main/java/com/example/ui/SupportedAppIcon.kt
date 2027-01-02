@@ -53,8 +53,14 @@ fun SupportedAppIcon(
     if (loaded != null) {
         val gbPrefs = LocalCalmVisualPrefs.current
         val gameBoy = gbPrefs.gameBoyMode
-        val shown = remember(loaded, gameBoy, gbPrefs.gameBoyBrightness) {
-            if (gameBoy) loaded.toGameBoyPixels(gbPrefs.gameBoyBrightness) else loaded
+        val shown = remember(loaded, gameBoy, gbPrefs.gameBoyBrightness, gbPrefs.gameBoyBgColor, gbPrefs.gameBoyInkColor) {
+            if (gameBoy) {
+                loaded.toGameBoyPixels(
+                    com.example.ui.theme.gameBoyShades(
+                        gbPrefs.gameBoyBrightness, gbPrefs.gameBoyBgColor, gbPrefs.gameBoyInkColor
+                    )
+                )
+            } else loaded
         }
         Image(
             bitmap = shown,

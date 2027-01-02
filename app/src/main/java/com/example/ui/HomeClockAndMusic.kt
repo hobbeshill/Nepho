@@ -1129,7 +1129,8 @@ fun rememberCounterSpinAngle(spinning: Boolean): androidx.compose.runtime.State<
 fun Modifier.albumArtBackdrop(
     artwork: ImageBitmap?,
     angle: androidx.compose.runtime.State<Float>,
-    alpha: Float = 0.4f
+    alpha: Float = 0.4f,
+    colorAmount: Float = 0f
 ): Modifier = if (artwork == null) this else drawBehind {
     val side = kotlin.math.sqrt(size.width * size.width + size.height * size.height)
     val srcSide = minOf(artwork.width, artwork.height)
@@ -1147,7 +1148,7 @@ fun Modifier.albumArtBackdrop(
             ),
             dstSize = androidx.compose.ui.unit.IntSize(side.toInt() + 1, side.toInt() + 1),
             alpha = alpha,
-            colorFilter = com.example.ui.theme.MonochromeIconColorFilter
+            colorFilter = com.example.ui.theme.albumArtColorFilter(colorAmount)
         )
     }
 }
@@ -1183,7 +1184,9 @@ private fun SpinningRecord(
                 bitmap = artwork,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
-                colorFilter = com.example.ui.theme.MonochromeIconColorFilter,
+                colorFilter = com.example.ui.theme.albumArtColorFilter(
+                    com.example.ui.theme.LocalCalmVisualPrefs.current.albumArtColor
+                ),
                 modifier = Modifier.fillMaxSize()
             )
         } else {

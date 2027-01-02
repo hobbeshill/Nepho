@@ -594,6 +594,11 @@
     <string name="widget_collapse">Collapse %1$s</string>
     <string name="widget_remove">Remove %1$s</string>
     <string name="game_boy_mode_label">Game Boy mode</string>
+    <string name="album_art_color_label">Album art color</string>
+    <string name="album_art_color_desc">Left is black and white, right is full color.</string>
+    <string name="game_boy_bg_color_label">Background color</string>
+    <string name="game_boy_ink_color_label">Text and graphics color</string>
+    <string name="game_boy_reset_colors">Reset to classic green</string>
     <string name="game_boy_brightness_label">Screen brightness</string>
     <string name="game_boy_brightness_desc">Dims the Game Boy screen. Lower looks like the unlit original.</string>
     <string name="game_boy_mode_desc">Retro 4-shade green handheld look with pixel text, for the whole app.</string>
